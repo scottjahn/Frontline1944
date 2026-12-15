@@ -268,7 +268,7 @@ function damageView(u, v, dt) {
     }
   }
   if (v.wingOff) {                                           // dragged down toward the missing wing, shaking
-    m.rotation.z += -v.wingOff * 0.4 + Math.sin(time * 23 + u.id) * 0.04;
+    m.rotation.z += Math.sin(time * 23 + u.id) * 0.04;      // the roll toward the missing wing is the sim's (airHurt)
     m.rotation.x += Math.sin(time * 17 + u.id) * 0.02;
   }
   // fires: an engine (or the torn wing root) on aircraft, a spot or two on deck for ships and vehicles

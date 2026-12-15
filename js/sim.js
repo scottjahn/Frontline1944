@@ -378,6 +378,24 @@ function requisition(id, team) {
 }
 
 // -------------------------------------------------------------- movement
+// battle damage changes how an aeroplane flies. The same thresholds as the damage the client draws (game.js damageView),
+// and the same side, so what you see is what you fly: below 60% an aileron is shot away (slower rolls, a slight pull
+// toward that side); below 30% the whole wing is gone: the plane keeps turning and rolling toward the missing wing
+// (the stick can slow that but not stop it), can't climb, sinks, and has half its agility left; a fire below 45% costs engine power. Repairs above 85% put it right.
+function airHurt(u) {
+  const f = u.hp / u.maxHp, s = u.id % 2 ? 1 : -1, d = u.def, h = HURT;
+  if (d.heli || !u.maxHp) { h.turn = h.power = 1; h.pull = h.sink = 0; h.climb = 9; return h; }
+  if (f > 0.85) u.dmgA = u.dmgW = 0;
+  if (f < 0.6 && !u.dmgA) { u.dmgA = s; tellU(u, `Your ${s > 0 ? 'left' : 'right'} aileron is shot away: the plane rolls slowly and pulls ${s > 0 ? 'left' : 'right'}.`, 'bad'); }
+  if (f < 0.3 && !u.dmgW) { u.dmgW = s; tellU(u, `You've lost your ${s > 0 ? 'left' : 'right'} wing! The plane is rolling ${s > 0 ? 'left' : 'right'} and sinking: steer ${s > 0 ? 'right' : 'left'} to hold it level.`, 'bad'); }
+  const pullMax = Math.min(0.35, d.turn * 0.4);
+  h.turn = u.dmgW ? 0.5 : u.dmgA ? 0.8 : 1;
+  h.pull = u.dmgW ? u.dmgW * pullMax : u.dmgA ? u.dmgA * pullMax * 0.15 : 0;
+  h.sink = u.dmgW ? 0.1 : 0; h.climb = u.dmgW ? -0.03 : 9;
+  h.power = (u.dmgW ? 0.85 : 1) * (f < 0.45 ? 0.9 : 1);
+  return h;
+}
+const HURT = { turn: 1, pull: 0, sink: 0, climb: 9, power: 1 };
 function moveAir(u, dt) {
   const d = u.def, dir = u.steer;
   if (u.takeoff) {                     // roll down the runway, then climb out
@@ -392,13 +410,19 @@ function moveAir(u, dt) {
   }
   if (Math.abs(u.pos.x) > MAP.x + 200 || Math.abs(u.pos.z) > MAP.z + 200) { dir.set(-u.pos.x, 60 - u.pos.y * 0.2, -u.pos.z).normalize(); }
   if (u.pos.y > 520 && dir.y > 0) { dir.y = 0; dir.normalize(); }
+  const hurt = airHurt(u), dw = u.dmgW;
   const wy = Math.atan2(dir.x, dir.z), wp = Math.asin(clamp(dir.y, -1, 1));
-  const dy = angDiff(wy, u.yaw), mt = d.turn * dt;
-  u.yaw += clamp(dy, -mt, mt);
-  u.pitch = clamp(u.pitch + clamp(wp - u.pitch, -mt * 0.8, mt * 0.8), -1.2, 1.2);
-  u.roll += (clamp(-dy * 1.6, -1.25, 1.25) - u.roll) * Math.min(1, dt * 4);
-  u.speed += (d.speed * u.throttleT - u.speed) * Math.min(1, dt * 0.8);
+  const dy = angDiff(wy, u.yaw), mt = d.turn * dt * hurt.turn;
+  let step = clamp(dy, -mt, mt);
+  if (dw && step * dw < 0) step = clamp(step, -mt * 0.25, mt * 0.25);   // with one wing it barely turns away from the missing side
+  u.yaw += step + hurt.pull * dt;
+  u.pitch = clamp(u.pitch + clamp(Math.min(wp, hurt.climb) - u.pitch, -mt * 0.8, mt * 0.8) - hurt.sink * dt, -1.2, 1.2);
+  let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0);
+  if (dw) tr = dw > 0 ? Math.min(tr, -0.5) : Math.max(tr, 0.5);     // the good wing lifts: it always leans toward the missing one
+  u.roll += (tr - u.roll) * Math.min(1, dt * 4);
+  u.speed += (d.speed * u.throttleT * hurt.power - u.speed) * Math.min(1, dt * 0.8);
   fwd(u.yaw, u.pitch, T3); u.pos.addScaledVector(T3, u.speed * dt);
+  if (dw) u.pos.y -= 5 * dt;                         // the lift that went with the wing
   if (u.pos.y < ground(u.pos.x, u.pos.z) + 1.2) { tellU(u, 'You flew into the ' + (terrainH(u.pos.x, u.pos.z) > World.water ? 'ground' : 'sea') + '.', 'bad'); kill(u, null, null); }
 }
 function moveHeli(u, dt) {
