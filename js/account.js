@@ -1,6 +1,9 @@
 'use strict';
 // ---- player account: credits, permanent unlock tiers and the state of the campaign. Stored in localStorage. ----
 const SAVE_KEY = 'frontline1944.save.v1';
+// ?debug=true unlocks every tier for this visit without touching the save
+const DEBUG = new URLSearchParams(location.search).get('debug') === 'true';
+const DEBUG_TIERS = { air: MAX_TIER, land: MAX_TIER, sea: MAX_TIER };
 const Account = {
   data: null,
   fresh() { return { credits: 0, tiers: { air: 1, land: 1, sea: 1 }, battles: 0, wins: 0, kills: 0, campaigns: 0, camps: {} }; },
@@ -18,7 +21,9 @@ const Account = {
     this.data = d; return d;
   },
   save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.data)); } catch (e) { } },
-  tier(branch) { return this.data.tiers[branch] || 1; },
+  // the tiers in effect: the saved ones, or all of them in debug mode
+  get tiers() { return DEBUG ? DEBUG_TIERS : this.data.tiers; },
+  tier(branch) { return this.tiers[branch] || 1; },
   // a vehicle is usable once its branch has reached the vehicle's tier
   has(id) { const d = DEFS[id]; return !!d && (d.tier || 1) <= this.tier(d.domain); },
   nextPrice(branch) { const t = this.tier(branch); return t >= MAX_TIER ? 0 : TIER_PRICE[t + 1]; },

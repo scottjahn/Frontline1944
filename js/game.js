@@ -1170,8 +1170,8 @@ function init() {
   // single player: both armies field the tiers you have unlocked, and you fight for the Allies.
   // ?join=CODE: the battle runs on the game server instead, and this page only shows it (net.js).
   const join = new URLSearchParams(location.search).get('join');
-  Rules.tiers = Account.data.tiers;
-  me = addPlayer(ALLY, { name: 'You', tiers: Account.data.tiers });
+  Rules.tiers = Account.tiers;
+  me = addPlayer(ALLY, { name: 'You', tiers: Account.tiers });
   wireOut();
   if (join) { for (const p of POINTS) { p.isl = islandOf(p.x, p.z); p.y = p.sea ? 0 : terrainH(p.x, p.z); } menuTab = 'Play together'; }
   else setupTeams();

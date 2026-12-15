@@ -49,7 +49,7 @@ const Online = {
     this.status = 'Starting a battle on the server…'; renderMenu();
     const ffa = mode === 'ffa';
     this.connect(addr, ws => ws.send(JSON.stringify({ t: 'host', mode, code, front: ffa ? 'war' + o.armies : TH.custom ? TH.baseId : TH.id, map: ffa ? null : TH.custom || null,
-      tiers: Account.data.tiers, owners: ffa || WAR ? null : POINTS.map(p => p.owner), len: ffa ? o.len : 0 })),
+      tiers: Account.tiers, owners: ffa || WAR ? null : POINTS.map(p => p.owner), len: ffa ? o.len : 0 })),
       (m, ws) => {
         if (m.t === 'hosted') { ws.close(); sessionStorage.setItem(HOSTKEY_KEY, m.key); if (TH.custom) sessionStorage.setItem(NETMAP_KEY, JSON.stringify(TH.custom)); this.go(m.front, m.code); }
         else if (m.t === 'error') { ws.close(); this.fail(m.text); }
@@ -66,7 +66,7 @@ const Online = {
   // this page was opened to play in a battle (?join=CODE): connect and take part
   start(code) {
     this.code = code; this.status = `Joining battle ${code}…`;
-    this.ws = this.connect(this.url(), ws => ws.send(JSON.stringify({ t: 'join', code, front: TH.id, name: this.name(), tiers: Account.data.tiers, key: sessionStorage.getItem(HOSTKEY_KEY) || '' })),
+    this.ws = this.connect(this.url(), ws => ws.send(JSON.stringify({ t: 'join', code, front: TH.id, name: this.name(), tiers: Account.tiers, key: sessionStorage.getItem(HOSTKEY_KEY) || '' })),
       m => this.onMsg(m));
     if (!this.ws) return;
     this.ws.onclose = () => { if (this.on && state !== 'over') { this.on = false; showBanner('Connection lost', 'The battle carries on without you. Open the menu to go back to single player.'); this.status = 'Disconnected from the battle.'; openMenu(); } };
