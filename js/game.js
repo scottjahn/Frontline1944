@@ -240,6 +240,16 @@ function damageView(u, v, dt) {
     if (v.mesh.userData.teamMat) v.mesh.userData.teamMat.color.setHex(TEAM_COL[u.team]);
     v.chip = v.wingOff = 0; v.cjGone = null; return;
   }
+  // a tank, truck or ship: the parts the sim says are gone (vehLostN in sim.js) come off; repaired ones go back on
+  if (ud.vParts) {
+    const n = vehLostN(u);
+    if (v.vGone > n) {                                       // repaired: a fresh model, missing only what's still gone
+      scene.remove(m); v.mesh = buildModel(d, d.team !== undefined ? d.team : KIT[u.team]); scene.add(v.mesh);
+      if (v.mesh.userData.teamMat) v.mesh.userData.teamMat.color.setHex(TEAM_COL[u.team]);
+      v.vGone = undefined; v.spots = null; return;
+    }
+    if (n > (v.vGone || 0) || v.vGone === undefined) { blowParts(u, v, m, v.vGone || 0, n, v.vGone === undefined || !near); v.vGone = n; }
+  }
   if (lost > 0.5 && near) {                                  // a hit: a spark where it landed, and bits off a heavy one
     const r = (d.domain === 'sea' ? (d.len || 20) * 0.35 : d.radius || 4) * 0.6;
     DV.set(u.pos.x + rnd(-r, r), u.pos.y + (d.centerY || 0) + rnd(-r * 0.2, r * 0.4), u.pos.z + rnd(-r, r));
@@ -306,6 +316,25 @@ function damageView(u, v, dt) {
     }
   }
 }
+// knock parts from-to of a vehicle's shuffled list off its model (quiet: just take them away, e.g. for a model built
+// while the unit was already damaged). Each one tumbles off to its own side with a flash.
+function blowParts(u, v, m, from, to, quiet) {
+  const ud = m.userData, ps = vehParts(u), sea = u.def.domain === 'sea';
+  m.updateMatrixWorld(true);
+  for (const [k] of ps.slice(from, to)) {
+    const p = ud.vParts[k]; if (!p || !inModel(p, m)) continue;
+    if (quiet) { p.parent.remove(p); continue; }
+    const b = new THREE.Box3().setFromObject(p); if (b.isEmpty()) continue;
+    b.getCenter(DV); const lx = m.worldToLocal(DV.clone()).x, k_ = sea ? 1.6 : 1;
+    fxSpawn(DV, 0xffd060, 0.8 * k_, 4 * k_, 0.3); fxSpawn(DV, 0xff6a10, 0.8 * k_, 3.5 * k_, 0.5); fxSpawn(DV, 0x2a2a2a, 1 * k_, 5 * k_, 1.4, 3, 0.5);
+    chunks(DV, 4, sea ? 0.8 : 0.4, looseVel(u, DK), 8);
+    playSfx('shell', DV);
+    const out = Math.abs(lx) > 0.4 ? Math.sign(lx) : (Math.random() < 0.5 ? 1 : -1);
+    const bb = detachPart(p, u, sideDir(u, DK).multiplyScalar(out * rnd(3, 7) * k_).setY(rnd(5, 10) * (sea ? 1.3 : 1)), Math.random() < 0.6 ? rnd(2, 6) : 0);
+    if (bb) bb.spin.multiplyScalar(1.6);
+  }
+  if (ud.turrets) ud.turrets = ud.turrets.filter(t => inModel(t, m));
+}
 // destroyed: the airframe breaks up, a tank's turret goes up in the air, bits everywhere
 function breakUp(u, v, m) {
   const d = u.def, ud = m.userData, vel = looseVel(u, new THREE.Vector3());
@@ -316,10 +345,13 @@ function breakUp(u, v, m) {
     if (ud.tailG && Math.random() < 0.7) { detachPart(ud.tailG, u, DK.set(rnd(-6, 6), rnd(4, 10), rnd(-6, 6)), rnd(2, 6)); ud.tailG = null; }
     chunks(m.position, 7, 0.6, vel, 14);
   } else if (d.domain === 'land') {
+    if (ud.vParts) for (const k in ud.vParts) { const p = ud.vParts[k]; if (inModel(p, m) && Math.random() < 0.35) detachPart(p, u, sideDir(u, DK).multiplyScalar(rnd(-8, 8)).setY(rnd(6, 14)), rnd(0, 4)); }
     const t = ud.turrets && ud.turrets[0];
     if (t && Math.random() < 0.75) { const b = detachPart(t, u, DK.set(rnd(-5, 5), rnd(18, 28), rnd(-5, 5)), rnd(3, 6)); if (b) b.spin.set(rnd(-3, 3), rnd(-6, 6), rnd(-3, 3)); }
     if (!ud.soldiers) { TC.copy(m.position); TC.y += (d.centerY || 1) + 1; chunks(TC, 6, 0.5, vel, 12); }
-  } else { TC.copy(m.position); TC.y += (d.centerY || 1) + 2; chunks(TC, d.domain === 'sea' ? 10 : 8, d.domain === 'sea' ? 1.4 : 1, vel, d.domain === 'sea' ? 16 : 12); }
+  } else {
+    if (ud.vParts) for (const k in ud.vParts) { const p = ud.vParts[k]; if (inModel(p, m) && Math.random() < 0.3) detachPart(p, u, sideDir(u, DK).multiplyScalar(rnd(-10, 10)).setY(rnd(8, 18)), rnd(1, 6)); }
+    TC.copy(m.position); TC.y += (d.centerY || 1) + 2; chunks(TC, d.domain === 'sea' ? 10 : 8, d.domain === 'sea' ? 1.4 : 1, vel, d.domain === 'sea' ? 16 : 12); }
 }
 // rubble cleared to make room for a new building or command post
 function clearWreck(id) {

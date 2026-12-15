@@ -405,6 +405,92 @@ function airHurt(u) {
   return h;
 }
 const HURT = { turn: 1, pull: 0, sink: 0, climb: 9, power: 1 };
+// ---- tanks, trucks and ships lose whole parts as they are hit: a track, a wheel, a gun, a funnel, a turret.
+// Which parts and in what order follow from the unit's id and its health alone, so every screen (and the server) agrees
+// without sending anything more: one part per VEH_STEP of health lost, back on again as it is repaired.
+// Each part is [key, effect, name, side]: models.js draws the part in a group under the same key (userData.vParts),
+// side +1 is the vehicle's left. Effects: track/wheel (slower, pulls to that side), engine (slower), gun (main gun reloads
+// slowly and shoots wide), turret (a ship's guns: fewer of them), aa, alt (secondary weapon slower), funnel (slower),
+// bridge/rudder (turns slowly), radar (AA slower), none (just for show).
+const VEH_STEP = { land: 0.15, sea: 0.11 };
+const VEH_PARTS = {
+  tank: () => [['trackL', 'track', 'left track', 1], ['trackR', 'track', 'right track', -1], ['gun', 'gun', 'gun barrel'], ['deck', 'engine', 'engine deck'], ['hatch', 'none', "commander's hatch"]],
+  halftrack: () => [['trackL', 'track', 'left track', 1], ['trackR', 'track', 'right track', -1], ['wheelL', 'wheel', 'left front wheel', 1], ['wheelR', 'wheel', 'right front wheel', -1], ['guns', 'aa', 'quad guns'], ['cab', 'engine', 'cab']],
+  truck: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheels', 1], ['wheelBR', 'wheel', 'right rear wheels', -1], ['cab', 'engine', 'bonnet'], ['cover', 'none', 'canvas cover']],
+  jeep: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheel', 1], ['wheelBR', 'wheel', 'right rear wheel', -1], ['gun', 'gun', 'machine gun'], ['screen', 'none', 'windscreen']],
+  humvee: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheel', 1], ['wheelBR', 'wheel', 'right rear wheel', -1], ['gun', 'gun', 'roof gun'], ['hood', 'engine', 'bonnet']],
+  stryker: () => [['wheelFL', 'wheel', 'left front wheels', 1], ['wheelFR', 'wheel', 'right front wheels', -1], ['wheelBL', 'wheel', 'left rear wheels', 1], ['wheelBR', 'wheel', 'right rear wheels', -1], ['podL', 'aa', 'left missile pod', 1], ['podR', 'aa', 'right missile pod', -1], ['radar', 'aa', 'radar'], ['gun', 'gun', 'cannon']],
+  launcher: () => [['wheelFL', 'wheel', 'left front wheels', 1], ['wheelFR', 'wheel', 'right front wheels', -1], ['wheelBL', 'wheel', 'left rear wheels', 1], ['wheelBR', 'wheel', 'right rear wheels', -1], ['cab', 'engine', 'cab']],
+  moderntank: d => [['trackL', 'track', 'left track', 1], ['trackR', 'track', 'right track', -1], ['skirtL', 'none', 'left side skirt', 1], ['skirtR', 'none', 'right side skirt', -1], ['gun', 'gun', 'gun barrel']]
+    .concat(d.kind === 'ifv' ? [['box', 'alt', 'missile launcher', 1]] : (d.kind || 'mbt') === 'mbt' ? [['rgun', 'none', 'remote gun'], ['bustle', 'engine', 'turret bustle']] : []),
+  ship: d => shipTurrets(d).concat(d.modern
+    ? [['radarL', 'radar', 'left radar panel', 1], ['radarR', 'radar', 'right radar panel', -1], ['bridge', 'bridge', 'bridge'], ['flag', 'none', 'ensign']]
+      .concat(d.stealthShip ? [] : [['mast', 'radar', 'mast']].concat(nums(d.funnels || 1).map(i => ['funnel' + i, 'funnel', 'funnel'])), nums(d.vls || 2).map(i => ['vls' + i, 'alt', 'missile cells']))
+    : [['mast', 'radar', 'mast'], ['bridge', 'bridge', 'bridge'], ['flag', 'none', 'ensign']].concat(nums(d.funnels || 1).map(i => ['funnel' + i, 'funnel', 'funnel']))),
+  merchant: () => nums(6).map(i => ['crate' + i, 'none', 'cargo', i % 2 ? 1 : -1]).concat([['mastF', 'none', 'foremast'], ['mastA', 'none', 'mainmast'], ['funnel0', 'funnel', 'funnel'], ['bridge', 'bridge', 'bridge']]),
+  sub: d => d.modern ? [['planes', 'rudder', 'sail planes'], ['scope', 'none', 'masts'], ['tail', 'rudder', 'tail fins']]
+    : [['gun', 'gun', 'deck gun'], ['scope', 'none', 'periscope'], ['flag', 'none', 'ensign'], ['rail', 'none', 'deck rail']],
+  carrier: d => [['t0', 'aa', 'forward gun mount'], ['t1', 'aa', 'aft gun mount'], ['bridge', 'bridge', 'bridge'], ['mast', 'radar', 'radar mast']]
+    .concat(d.modern ? [] : [['funnel0', 'funnel', 'funnel']], nums(5).map(i => ['tub' + i, 'aa', 'gun tub', 1]), nums(3).map(i => ['plane' + i, 'none', 'parked plane'])),
+};
+function nums(n) { return Array.from({ length: n }, (_, i) => i); }
+function shipTurrets(d) { const n = (d.turrets ? d.turrets[0] + d.turrets[1] : 0); return nums(n).map(i => ['t' + i, 'turret', 'gun turret']); }
+// a def's parts, shuffled for one unit (the order they come off in)
+function vehParts(u) {
+  if (u.vParts) return u.vParts;
+  const d = u.def, mk = d.domain !== 'air' && d.domain !== 'bld' && VEH_PARTS[d.model];
+  let a = mk ? mk(d) : [];
+  let s = (u.id * 2654435761) >>> 0; const r = () => { s = (s ^ (s << 13)) >>> 0; s = (s ^ (s >>> 17)) >>> 0; s = (s ^ (s << 5)) >>> 0; return s / 4294967296; };
+  for (let i = a.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; }
+  return u.vParts = a;
+}
+// how many parts a ground or sea unit has lost at its present health
+function vehLostN(u) {
+  const st = VEH_STEP[u.def.domain]; if (!st || !u.maxHp) return 0;
+  return Math.min(vehParts(u).length, Math.max(0, Math.floor((1 - u.hp / u.maxHp) / st + 1e-6)));
+}
+// the effect of the parts gone, worked out again whenever the health changes; tells a player's crew what just went
+const VHURT0 = { speed: 1, turn: 1, pull: 0, gun: 1, spread: 0, aa: 1, alt: 1, list: 0, n: 0 };
+function vehHurt(u) {
+  if (u.vHp === u.hp && u.vHurt) return u.vHurt;
+  const n = vehLostN(u), was = u.vHurt ? u.vHurt.n : 0; u.vHp = u.hp;
+  if (!n) { if (was) tellU(u, 'Repaired: every part is back on.', 'good'); return u.vHurt = VHURT0; }
+  const ps = vehParts(u), lost = ps.slice(0, n), h = { speed: 1, turn: 1, pull: 0, gun: 1, spread: 0, aa: 1, alt: 1, list: 0, n };
+  const T = ps.filter(p => p[1] === 'turret').length; let tl = 0;
+  for (const [, e, , s] of lost) {
+    if (e === 'track') { h.speed *= 0.35; h.turn *= 0.75; h.pull += (s || 0) * 0.35; }
+    else if (e === 'wheel') { h.speed *= 0.8; h.pull += (s || 0) * 0.1; }
+    else if (e === 'engine') h.speed *= 0.6;
+    else if (e === 'funnel') h.speed *= 0.8;
+    else if (e === 'gun') { h.gun *= 2.5; h.spread += 0.02; }
+    else if (e === 'turret') tl++;
+    else if (e === 'aa' || e === 'radar') h.aa *= 1.6;
+    else if (e === 'alt') h.alt *= 1.8;
+    else if (e === 'bridge') h.turn *= 0.6;
+    else if (e === 'rudder') h.turn *= 0.75;
+  }
+  if (tl) h.gun *= tl >= T ? 4 : T / (T - tl);
+  if (u.def.domain === 'sea') h.list = (u.id % 2 ? 1 : -1) * Math.min(0.07, n * 0.012);   // she takes on water and lists
+  h.pull = clamp(h.pull, -0.4, 0.4);
+  if (n > was) for (const p of lost.slice(was)) tellU(u, vehLossMsg(u, p, h), 'bad');
+  else if (n < was) tellU(u, `Repaired: the ${ps.slice(n, was).map(p => p[2]).join(' and the ')} ${was - n > 1 ? 'are' : 'is'} back on.`, 'good');
+  return u.vHurt = h;
+}
+function vehLossMsg(u, p, h) {
+  const [, e, name, s] = p, side = s > 0 ? 'left' : 'right';
+  const t = {
+    track: `You can only crawl, and she drags ${side}: steer ${s > 0 ? 'right' : 'left'} to hold a line.`,
+    wheel: `She's slower and pulls ${side}.`,
+    engine: "The engine's hit: she's slower.",
+    funnel: 'The boilers lose draught: she\'s slower.',
+    gun: 'The main gun reloads slowly and shoots wide.',
+    turret: h.gun >= 4 ? 'Every main gun is out: the last crews fire slowly by hand.' : 'Fewer guns: the broadsides come slower.',
+    aa: 'The anti-aircraft fire is slower.', radar: 'The anti-aircraft guns lose their gun director: slower to fire.',
+    alt: 'The missiles take longer to reload.', bridge: 'Steering from the emergency position: she turns slowly.',
+    rudder: 'She answers the helm slowly.', none: '',
+  }[e];
+  return `Your ${name} ${name.endsWith('s') && !name.endsWith('ss') ? 'are' : 'is'} blown off!${t ? ' ' + t : ''}`;
+}
 function moveAir(u, dt) {
   const d = u.def, dir = u.steer;
   if (u.takeoff) {                     // roll down the runway, then climb out
@@ -453,10 +539,11 @@ function moveLand(u, dt) {
     u.chute = Math.max(0, u.chute - 26 * dt); u.pos.y = terrainH(u.pos.x, u.pos.z) + u.chute; u.speed = 0;
     return;
   }
-  u.yaw += u.turnIn * d.turn * dt;
+  const hurt = vehHurt(u);                       // parts blown off: a lost track crawls and drags to its side
+  u.yaw += u.turnIn * d.turn * hurt.turn * dt + hurt.pull * dt * clamp(u.speed / (d.speed * 0.3 || 1), -1, 1);
   const here = terrainH(u.pos.x, u.pos.z), wet = here < World.water;
   u.cover = forestAt(u.pos.x, u.pos.z);         // woods and mountains are slow going
-  const want = u.throttle * d.speed * (u.throttle < 0 ? 0.5 : 1) * (wet ? 0.45 : 1) * (1 - 0.35 * Math.min(1, u.cover)) * (1 - 0.45 * roughAt(u.pos.x, u.pos.z));
+  const want = u.throttle * d.speed * hurt.speed * (u.throttle < 0 ? 0.5 : 1) * (wet ? 0.45 : 1) * (1 - 0.35 * Math.min(1, u.cover)) * (1 - 0.45 * roughAt(u.pos.x, u.pos.z));
   u.speed += (want - u.speed) * Math.min(1, dt * 3);
   const nx = clamp(u.pos.x + Math.sin(u.yaw) * u.speed * dt, -MAP.x, MAP.x), nz = clamp(u.pos.z + Math.cos(u.yaw) * u.speed * dt, -MAP.z, MAP.z);
   const nh = terrainH(nx, nz);
@@ -471,16 +558,16 @@ function moveLand(u, dt) {
 function moveSea(u, dt) {
   const d = u.def;
   if (d.sub) u.dive = clamp(u.dive + (u.diveT > 0.5 ? dt : -dt) * 0.45, 0, 1);
-  const top = d.speed * (d.sub ? 1 - 0.35 * u.dive : 1);
+  const hurt = vehHurt(u), top = d.speed * hurt.speed * (d.sub ? 1 - 0.35 * u.dive : 1);
   u.speed += (u.throttle * top * (u.throttle < 0 ? 0.4 : 1) - u.speed) * Math.min(1, dt * 0.6);
-  u.yaw += u.turnIn * d.turn * dt * clamp(Math.abs(u.speed) / (d.speed * 0.4), 0.25, 1);
+  u.yaw += u.turnIn * d.turn * hurt.turn * dt * clamp(Math.abs(u.speed) / (d.speed * 0.4), 0.25, 1);
   const here = terrainH(u.pos.x, u.pos.z);
   const nx = clamp(u.pos.x + Math.sin(u.yaw) * u.speed * dt, -MAP.x, MAP.x), nz = clamp(u.pos.z + Math.cos(u.yaw) * u.speed * dt, -MAP.z, MAP.z);
   const nh = terrainH(nx, nz);
   if (nh > World.water - 2.6 && nh > here) { u.speed *= 0.5; if (!u.aground) { u.aground = true; tellU(u, 'Shallows! You are running aground.', 'bad'); } }
   else { u.pos.x = nx; u.pos.z = nz; u.aground = false; }
   u.pos.y = World.water - (d.sub ? u.dive * d.diveDepth : 0);
-  u.roll = Math.sin(time * 0.9 + u.id) * 0.025 - u.turnIn * 0.04 * (u.speed / d.speed);
+  u.roll = hurt.list + Math.sin(time * 0.9 + u.id) * 0.025 - u.turnIn * 0.04 * (u.speed / d.speed);
   u.pitch = Math.sin(time * 0.7 + u.id * 2) * 0.012;
 }
 
@@ -571,12 +658,13 @@ function shoot(u, w, aim, xs) {
 }
 function fireGun(u, aim, xs) {
   const g = u.def.gun; if (!g || u.cdGun > 0 || (u.def.sub && u.dive > 0.3)) return;
-  u.cdGun = g.rate * World.reload * (u.ctrl ? 1 : 1.6);
-  shoot(u, g, aim, xs || 0);
+  const h = vehHurt(u);
+  u.cdGun = g.rate * World.reload * (u.ctrl ? 1 : 1.6) * h.gun;
+  shoot(u, g, aim, (xs || 0) + h.spread);
 }
 function fireAlt(u, aim, lock) {
   const a = u.def.alt; if (!a || u.cdAlt > 0) return false;
-  u.cdAlt = a.cd * World.reload;
+  u.cdAlt = a.cd * World.reload * vehHurt(u).alt;
   if (a.kind === 'launch') { if (!launchWing(u)) u.cdAlt = 4; return true; }
   if (a.kind === 'aam') { fireMissile(u, aim, lock); return true; }
   if (a.kind === 'bomb' || a.kind === 'nuke') { u.bombQ = a.count; u.bombT = 0; }
@@ -781,7 +869,7 @@ function autoAA(u, dt) {
   const a = u.def.aa, dist = u.pos.distanceTo(t.pos);
   if (u.def.domain === 'bld') u.aimYaw = Math.atan2(t.pos.x - u.pos.x, t.pos.z - u.pos.z);
   if (u.cdAA > 0 || dist > a.range) return;
-  u.cdAA = a.rate * World.reload;
+  u.cdAA = a.rate * World.reload * vehHurt(u).aa;
   const o = TB.copy(u.pos); o.y += (u.def.centerY || 2) + (u.def.len ? u.def.beam * 0.7 : 2);
   if (u.def.domain === 'air') o.y = u.pos.y + 2;
   const vel = 620, tt = dist / vel;

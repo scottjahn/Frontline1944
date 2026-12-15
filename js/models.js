@@ -225,20 +225,28 @@ function mB52(team) {
   decal(g, team, 3, 2.16, 0, 9, 'right'); decal(g, team, 3, -2.16, 0, 9, 'left');
   g.userData.teamMat = tm; return g;
 }
+// a part of a vehicle or ship that can be blown off (VEH_PARTS in sim.js): a group under par (the model itself if not
+// given), filed under its key in the model's userData.vParts
+function vp(g, key, par) {
+  const ud = g.userData; ud.vParts = ud.vParts || {};
+  let p = ud.vParts[key]; if (!p) { p = new THREE.Group(); p.userData.k = key; (par || g).add(p); ud.vParts[key] = p; }
+  return p;
+}
+function wheelKey(x, z) { return 'wheel' + (z > 0 ? 'F' : 'B') + (x > 0 ? 'L' : 'R'); }
+function vpSet(g, key, o) { (g.userData.vParts = g.userData.vParts || {})[key] = o; o.userData.k = key; return o; }
 function mTank(team, d) {
   const g = new THREE.Group(), tm = teamMat(team);
   const body = landSkin(team), dark = mat(0x26261f), tr = trackSkin();
   bx(g, 3.2, 1.1, 6, body, 0, 1.0, 0);
-  bx(g, 0.85, 1.0, 6.5, tr, 1.7, 0.5, 0); bx(g, 0.85, 1.0, 6.5, tr, -1.7, 0.5, 0);
-  for (const x of [-1.72, 1.72]) for (let i = 0; i < 5; i++) cyl(g, 0.42, 0.42, 0.9, dark, x, 0.45, -2.6 + i * 1.3, 'x');
+  bx(vp(g, 'trackL'), 0.85, 1.0, 6.5, tr, 1.7, 0.5, 0); bx(vp(g, 'trackR'), 0.85, 1.0, 6.5, tr, -1.7, 0.5, 0);
+  for (const x of [-1.72, 1.72]) for (let i = 0; i < 5; i++) cyl(vp(g, x > 0 ? 'trackL' : 'trackR'), 0.42, 0.42, 0.9, dark, x, 0.45, -2.6 + i * 1.3, 'x');
   decal(g, team, 0.9, 1.61, 1.05, -1.2, 'right'); decal(g, team, 0.9, -1.61, 1.05, -1.2, 'left');
-  bx(g, 2.6, 0.3, 1.6, body, 0, 1.6, -2);
-  const t = new THREE.Group(); t.position.set(0, 1.55, 0.2);
+  bx(vp(g, 'deck'), 2.6, 0.3, 1.6, body, 0, 1.6, -2);
+  const t = new THREE.Group(); t.position.set(0, 1.55, 0.2); g.add(t);
   bx(t, 2.3, 0.95, 2.7, body, 0, 0.47, 0);
-  cyl(t, 0.17, 0.17, 4.2, dark, 0, 0.5, 3.2);
+  cyl(vp(g, 'gun', t), 0.17, 0.17, 4.2, dark, 0, 0.5, 3.2);
   bx(t, 0.9, 0.16, 0.9, tm, 0, 1.0, -0.5);
-  cyl(t, 0.3, 0.3, 0.5, dark, 0, 0.5, 1.35); cyl(t, 0.35, 0.35, 0.25, dark, 0.55, 1.0, 0.4, 'y');
-  g.add(t); g.userData.turrets = [t];
+  cyl(vp(g, 'gun', t), 0.3, 0.3, 0.5, dark, 0, 0.5, 1.35); cyl(vp(g, 'hatch', t), 0.35, 0.35, 0.25, dark, 0.55, 1.0, 0.4, 'y'); g.userData.turrets = [t];
   if (d.big) g.scale.setScalar(d.big);
   g.userData.teamMat = tm; return g;
 }
@@ -246,13 +254,13 @@ function mHalftrack(team) {
   const g = new THREE.Group(), tm = teamMat(team);
   const body = landSkin(team), dark = mat(0x26261f), tr = trackSkin();
   bx(g, 3, 1.2, 6.4, body, 0, 1.1, 0);
-  bx(g, 2.8, 1.1, 1.8, body, 0, 2.1, 1.6);
-  bx(g, 0.8, 0.9, 3.2, tr, 1.6, 0.45, -1.4); bx(g, 0.8, 0.9, 3.2, tr, -1.6, 0.45, -1.4);
+  bx(vp(g, 'cab'), 2.8, 1.1, 1.8, body, 0, 2.1, 1.6);
+  bx(vp(g, 'trackL'), 0.8, 0.9, 3.2, tr, 1.6, 0.45, -1.4); bx(vp(g, 'trackR'), 0.8, 0.9, 3.2, tr, -1.6, 0.45, -1.4);
   decal(g, team, 0.9, 1.51, 1.2, 0.2, 'right'); decal(g, team, 0.9, -1.51, 1.2, 0.2, 'left');
-  cyl(g, 0.55, 0.55, 0.5, dark, 1.6, 0.55, 2.3, 'x'); cyl(g, 0.55, 0.55, 0.5, dark, -1.6, 0.55, 2.3, 'x');
+  cyl(vp(g, 'wheelL'), 0.55, 0.55, 0.5, dark, 1.6, 0.55, 2.3, 'x'); cyl(vp(g, 'wheelR'), 0.55, 0.55, 0.5, dark, -1.6, 0.55, 2.3, 'x');
   const t = new THREE.Group(); t.position.set(0, 1.8, -1.6);
   bx(t, 1.6, 0.8, 1.4, dark, 0, 0.4, 0);
-  for (const x of [-0.6, -0.25, 0.25, 0.6]) { const b = cyl(t, 0.07, 0.07, 2.6, dark, x, 1.2, 1.2); b.rotation.x = -0.5; }
+  for (const x of [-0.6, -0.25, 0.25, 0.6]) { const b = cyl(vp(g, 'guns', t), 0.07, 0.07, 2.6, dark, x, 1.2, 1.2); b.rotation.x = -0.5; }
   bx(t, 1.7, 0.12, 0.5, tm, 0, 0.86, -0.4);
   g.add(t); g.userData.turrets = [t];
   g.userData.teamMat = tm; return g;
@@ -295,11 +303,12 @@ function mShip(team, d) {
   const hullM = shipSkin(team), sup = supSkin(team), dark = mat(0x2b2f33);
   part(g, hullGeo(len, beam, h), [deckSkin(), hullM], 0, -h * 0.45, 0);
   bx(g, beam * 0.6, h * 0.6, len * 0.3, sup, 0, deck + h * 0.3, 0);
-  bx(g, beam * 0.45, h * 0.6, len * 0.1, sup, 0, deck + h * 0.9, len * 0.09);
-  bx(g, beam * 0.47, h * 0.15, len * 0.1 + 0.1, GLASS, 0, deck + h * 1.0, len * 0.09);
-  for (let i = 0; i < (d.funnels || 1); i++) cyl(g, beam * 0.11, beam * 0.13, h * 1.2, dark, 0, deck + h * 1.1, -len * 0.02 - i * len * 0.09, 'y');
-  cyl(g, 0.2, 0.25, h * 2.4, dark, 0, deck + h * 1.8, len * 0.12, 'y');
-  bx(g, beam * 0.5, 0.15, 0.15, dark, 0, deck + h * 2.4, len * 0.12);
+  const br = vp(g, 'bridge'), ma = vp(g, 'mast');
+  bx(br, beam * 0.45, h * 0.6, len * 0.1, sup, 0, deck + h * 0.9, len * 0.09);
+  bx(br, beam * 0.47, h * 0.15, len * 0.1 + 0.1, GLASS, 0, deck + h * 1.0, len * 0.09);
+  for (let i = 0; i < (d.funnels || 1); i++) cyl(vp(g, 'funnel' + i), beam * 0.11, beam * 0.13, h * 1.2, dark, 0, deck + h * 1.1, -len * 0.02 - i * len * 0.09, 'y');
+  cyl(ma, 0.2, 0.25, h * 2.4, dark, 0, deck + h * 1.8, len * 0.12, 'y');
+  bx(ma, beam * 0.5, 0.15, 0.15, dark, 0, deck + h * 2.4, len * 0.12);
   const turrets = [];
   const tz = [];
   for (let i = 0; i < d.turrets[0]; i++) tz.push(len * (0.3 - i * 0.1));
@@ -309,11 +318,11 @@ function mShip(team, d) {
     bx(t, beam * 0.42, h * 0.32, beam * 0.5, sup, 0, h * 0.16, 0);
     cyl(t, beam * 0.03, beam * 0.03, beam * 0.9, dark, beam * 0.09, h * 0.2, beam * 0.6);
     cyl(t, beam * 0.03, beam * 0.03, beam * 0.9, dark, -beam * 0.09, h * 0.2, beam * 0.6);
-    g.add(t); turrets.push(t);
+    g.add(t); vpSet(g, 't' + turrets.length, t); turrets.push(t);
   }
-  cyl(g, 0.12, 0.12, 5, dark, 0, deck + 2.5, -len * 0.46, 'y');
-  bx(g, 0.15, 2.2, 3.4, tm, 0, deck + 4, -len * 0.46 - 1.8);
-  bx(g, beam * 0.46, 0.2, len * 0.1, tm, 0, deck + h * 1.22, len * 0.09);
+  cyl(vp(g, 'flag'), 0.12, 0.12, 5, dark, 0, deck + 2.5, -len * 0.46, 'y');
+  bx(vp(g, 'flag'), 0.15, 2.2, 3.4, tm, 0, deck + 4, -len * 0.46 - 1.8);
+  bx(br, beam * 0.46, 0.2, len * 0.1, tm, 0, deck + h * 1.22, len * 0.09);
   for (let i = 0; i < 5; i++) {
     const f = figure(team === ALLY ? 0xe8e8e8 : 0x30384a);
     f.position.set((Math.random() - 0.5) * beam * 0.7, deck + 0.75, (Math.random() - 0.5) * len * 0.75);
@@ -328,13 +337,13 @@ function mMerchant(team, d) {
   const hullM = d.mil ? shipSkin(team) : skin('hull', team === ALLY ? 0x4a4f55 : 0x3b3530, 0x8a4a28, 2, 16), sup = mat(d.mil ? 0x94a0ab : 0xd8d2c0), dark = mat(0x2b2f33);
   part(g, hullGeo(len, beam, h), [d.mil ? mat(0x5d666e) : deckSkin(), hullM], 0, -h * 0.45, 0);
   bx(g, beam * 0.7, h * 0.9, len * 0.14, sup, 0, deck + h * 0.45, -len * 0.3);
-  cyl(g, beam * 0.1, beam * 0.12, h * 1.1, dark, 0, deck + h * 1.3, -len * 0.3, 'y');
+  cyl(vp(g, 'funnel0'), beam * 0.1, beam * 0.12, h * 1.1, dark, 0, deck + h * 1.3, -len * 0.3, 'y');
   const cols = d.mil ? [0x56633a, 0x4d5a34, 0x56633a, 0x4d5a34] : [0x8a5a2b, 0x5c7a3a, 0x7a3a2e, 0x8a7a4a];
-  for (let i = 0; i < 6; i++) bx(g, beam * 0.32, h * 0.4, len * 0.09, mat(cols[i % 4]), (i % 2 ? 1 : -1) * beam * 0.19, deck + h * 0.2, len * (0.3 - Math.floor(i / 2) * 0.16));
-  cyl(g, 0.2, 0.25, h * 2, dark, 0, deck + h, len * 0.38, 'y');
-  cyl(g, 0.2, 0.25, h * 2, dark, 0, deck + h, -len * 0.08, 'y');
+  for (let i = 0; i < 6; i++) bx(vp(g, 'crate' + i), beam * 0.32, h * 0.4, len * 0.09, mat(cols[i % 4]), (i % 2 ? 1 : -1) * beam * 0.19, deck + h * 0.2, len * (0.3 - Math.floor(i / 2) * 0.16));
+  cyl(vp(g, 'mastF'), 0.2, 0.25, h * 2, dark, 0, deck + h, len * 0.38, 'y');
+  cyl(vp(g, 'mastA'), 0.2, 0.25, h * 2, dark, 0, deck + h, -len * 0.08, 'y');
   bx(g, 0.15, 2.2, 3.4, tm, 0, deck + h * 1.2, -len * 0.45);
-  bx(g, beam * 0.72, 0.25, len * 0.14, tm, 0, deck + h * 0.95, -len * 0.3);
+  bx(vp(g, 'bridge'), beam * 0.72, 0.25, len * 0.14, tm, 0, deck + h * 0.95, -len * 0.3);
   g.userData.teamMat = tm; return g;
 }
 function mHouse(team) {
@@ -424,12 +433,12 @@ function mTruck(team) {
   const body = landSkin(team), dark = mat(0x26261f), canvas = skin('canvas', team === ALLY ? 0x8a8a62 : 0x8f8a78, 0, 0, 4);
   bx(g, 2.5, 0.6, 6.8, dark, 0, 0.95, 0);
   bx(g, 2.5, 1.7, 1.7, body, 0, 2.1, 1.7);
-  bx(g, 2.2, 1.0, 1.4, body, 0, 1.75, 3.1);
+  bx(vp(g, 'cab'), 2.2, 1.0, 1.4, body, 0, 1.75, 3.1);
   bx(g, 2.3, 0.7, 0.1, GLASS, 0, 2.5, 2.57);
-  bx(g, 2.7, 2.0, 4.0, canvas, 0, 2.3, -1.4);
-  bx(g, 2.74, 0.45, 4.02, tm, 0, 3.0, -1.4);
+  bx(vp(g, 'cover'), 2.7, 2.0, 4.0, canvas, 0, 2.3, -1.4);
+  bx(vp(g, 'cover'), 2.74, 0.45, 4.02, tm, 0, 3.0, -1.4);
   decal(g, team, 0.8, 1.26, 2.0, 1.7, 'right'); decal(g, team, 0.8, -1.26, 2.0, 1.7, 'left');
-  for (const z of [2.6, -1.2, -2.6]) for (const x of [-1.3, 1.3]) cyl(g, 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
+  for (const z of [2.6, -1.2, -2.6]) for (const x of [-1.3, 1.3]) cyl(vp(g, wheelKey(x, z)), 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
   g.userData.teamMat = tm; return g;
 }
 function mJeep(team) {
@@ -438,12 +447,12 @@ function mJeep(team) {
   bx(g, 2.0, 0.8, 4.2, body, 0, 1.0, 0);
   decal(g, team, 0.9, 0, 1.81, 1.3, 'up');
   bx(g, 1.8, 0.5, 1.4, body, 0, 1.55, 1.3);
-  bx(g, 1.8, 0.7, 0.08, GLASS, 0, 2.1, 0.55);
+  bx(vp(g, 'screen'), 1.8, 0.7, 0.08, GLASS, 0, 2.1, 0.55);
   bx(g, 1.7, 0.12, 1.0, tm, 0, 1.83, 1.3);
-  for (const z of [1.4, -1.4]) for (const x of [-1.05, 1.05]) cyl(g, 0.5, 0.5, 0.4, dark, x, 0.5, z, 'x');
+  for (const z of [1.4, -1.4]) for (const x of [-1.05, 1.05]) cyl(vp(g, wheelKey(x, z)), 0.5, 0.5, 0.4, dark, x, 0.5, z, 'x');
   const d1 = figure(team === ALLY ? 0x5a6a3c : 0x6a6d60); d1.position.set(0.5, 1.9, -0.1); d1.userData.person = true; g.add(d1);
   const t = new THREE.Group(); t.position.set(0, 1.4, -1.2);
-  cyl(t, 0.08, 0.08, 1.4, dark, 0, 0.7, 0, 'y'); bx(t, 0.25, 0.25, 0.7, dark, 0, 1.45, 0.1); cyl(t, 0.05, 0.05, 1.6, dark, 0, 1.45, 1.1);
+  const jg = vp(g, 'gun', t); cyl(jg, 0.08, 0.08, 1.4, dark, 0, 0.7, 0, 'y'); bx(jg, 0.25, 0.25, 0.7, dark, 0, 1.45, 0.1); cyl(jg, 0.05, 0.05, 1.6, dark, 0, 1.45, 1.1);
   const gn = figure(team === ALLY ? 0x5a6a3c : 0x6a6d60); gn.position.set(0, 0.8, -0.6); gn.userData.person = true; t.add(gn);
   g.add(t); g.userData.turrets = [t];
   g.userData.teamMat = tm; return g;
@@ -458,10 +467,11 @@ function mSub(team, d) {
   bx(g, r * 1.1, 0.4, len * 0.8, dark, 0, r * 0.7, 0);
   bx(g, r * 0.8, r * 1.3, len * 0.14, hull, 0, r * 1.5, len * 0.03);
   bx(g, r * 0.82, 0.5, len * 0.141, tm, 0, r * 1.9, len * 0.03);
-  cyl(g, 0.15, 0.15, r * 1.0, dark, 0, r * 2.4, len * 0.05, 'y');
-  bx(g, 0.15, 2, 2.6, tm, 0, r * 0.7 + 1.6, -len * 0.4);
+  cyl(vp(g, 'scope'), 0.15, 0.15, r * 1.0, dark, 0, r * 2.4, len * 0.05, 'y');
+  bx(vp(g, 'flag'), 0.15, 2, 2.6, tm, 0, r * 0.7 + 1.6, -len * 0.4);
+  for (const s of [1, -1]) bx(vp(g, 'rail'), 0.08, 0.5, len * 0.3, dark, s * r * 0.5, r * 0.95, -len * 0.2);
   const t = new THREE.Group(); t.position.set(0, r * 0.75, len * 0.18);
-  bx(t, 1, 0.9, 1.2, dark, 0, 0.45, 0); cyl(t, 0.14, 0.14, 3, dark, 0, 0.7, 1.8);
+  const sg = vp(g, 'gun', t); bx(sg, 1, 0.9, 1.2, dark, 0, 0.45, 0); cyl(sg, 0.14, 0.14, 3, dark, 0, 0.7, 1.8);
   g.add(t); g.userData.turrets = [t]; g.userData.teamMat = tm; return g;
 }
 function mAirport(team) {
@@ -509,24 +519,24 @@ function mCarrier(team, d) {
   const fd = new THREE.Mesh(new THREE.BoxGeometry(beam * 1.22, 0.7, len * 0.98), [edge, edge, flightDeck(team), edge, edge, edge]);
   fd.position.set(0, deckY - 0.35, 0); g.add(fd);
   bx(g, 3.4, 6, 24, sup, ix, deckY + 3, iz);                          // island
-  bx(g, 3.0, 3, 12, sup, ix, deckY + 7.5, iz + 2);
-  bx(g, 3.1, 0.9, 12.1, GLASS, ix, deckY + 8.2, iz + 2);
+  bx(vp(g, 'bridge'), 3.0, 3, 12, sup, ix, deckY + 7.5, iz + 2);
+  bx(vp(g, 'bridge'), 3.1, 0.9, 12.1, GLASS, ix, deckY + 8.2, iz + 2);
   bx(g, 3.45, 0.7, 24.1, tm, ix, deckY + 5.6, iz);
-  if (!d.modern) cyl(g, 1.3, 1.6, 6, dark, ix, deckY + 9, iz - 7, 'y');
+  if (!d.modern) cyl(vp(g, 'funnel0'), 1.3, 1.6, 6, dark, ix, deckY + 9, iz - 7, 'y');
   else { const a = bx(g, beam * 0.5, 0.72, len * 0.42, flightDeck(team), -beam * 0.3, deckY - 0.33, -len * 0.12); a.rotation.y = 0.16; }   // angled landing deck
-  cyl(g, 0.2, 0.25, 12, dark, ix, deckY + 15, iz + 4, 'y');
-  bx(g, 5, 0.2, 0.2, dark, ix, deckY + 19, iz + 4); bx(g, 3.4, 1.7, 0.2, dark, ix, deckY + 21.4, iz + 4);
+  const cm = vp(g, 'mast'); cyl(cm, 0.2, 0.25, 12, dark, ix, deckY + 15, iz + 4, 'y');
+  bx(cm, 5, 0.2, 0.2, dark, ix, deckY + 19, iz + 4); bx(cm, 3.4, 1.7, 0.2, dark, ix, deckY + 21.4, iz + 4);
   const turrets = [];
   for (const z of [iz + 17, iz - 17]) {
     const t = new THREE.Group(); t.position.set(ix, deckY, z);
     bx(t, 2.6, 1.6, 3, sup, 0, 0.8, 0);
     cyl(t, 0.14, 0.14, 3.6, dark, 0.5, 1.1, 2.6); cyl(t, 0.14, 0.14, 3.6, dark, -0.5, 1.1, 2.6);
-    g.add(t); turrets.push(t);
+    g.add(t); vpSet(g, 't' + turrets.length, t); turrets.push(t);
   }
-  for (let i = 0; i < 5; i++) { bx(g, 1.8, 1.2, 2.6, dark, -beam * 0.63, deckY - 0.5, -len * 0.36 + i * len * 0.18); cyl(g, 0.08, 0.08, 2.4, dark, -beam * 0.63, deckY + 0.9, -len * 0.36 + i * len * 0.18 + 0.8); }
+  for (let i = 0; i < 5; i++) { bx(vp(g, 'tub' + i), 1.8, 1.2, 2.6, dark, -beam * 0.63, deckY - 0.5, -len * 0.36 + i * len * 0.18); cyl(vp(g, 'tub' + i), 0.08, 0.08, 2.4, dark, -beam * 0.63, deckY + 0.9, -len * 0.36 + i * len * 0.18 + 0.8); }
   for (let i = 0; i < 3; i++) {                                       // aircraft spotted aft
     const p = d.modern ? mJet(team, { twinTail: 1 }) : mFighter(team, {}); p.scale.setScalar(d.modern ? 0.7 : 0.8); p.position.set(-3.5 + (i % 2) * 6.5, deckY + 1.1, -len * 0.26 - i * 8); p.rotation.y = i % 2 ? -0.3 : 0.3;
-    p.traverse(o => { if (o.material === PROP) o.visible = false; }); g.add(p);
+    p.traverse(o => { if (o.material === PROP) o.visible = false; }); g.add(p); vpSet(g, 'plane' + i, p);
   }
   for (let i = 0; i < 7; i++) {
     const f = figure([0xd8c23a, 0x3a6ab0, 0xb03a3a, 0x3a8a4a][i % 4]); f.position.set((Math.random() - 0.5) * beam * 0.9, deckY + 0.75, (Math.random() - 0.3) * len * 0.6);
@@ -1122,29 +1132,29 @@ function mModernTank(team, d) {
   const kind = d.kind || 'mbt', hh = kind === 'mbt' ? 0.95 : 1.5;
   bx(g, 3.5, hh, 6.8, body, 0, 0.6 + hh / 2 + 0.2, -0.1);
   const glacis = bx(g, 3.5, 0.2, 1.6, body, 0, 0.8 + hh - 0.05, 3.7); glacis.rotation.x = 0.45;
-  bx(g, 0.9, 1.0, 7.2, tr, 1.75, 0.5, 0); bx(g, 0.9, 1.0, 7.2, tr, -1.75, 0.5, 0);
-  for (const x of [-1.78, 1.78]) for (let i = 0; i < 7; i++) cyl(g, 0.38, 0.38, 0.9, dark, x, 0.4, -2.9 + i * 0.97, 'x');
-  for (const s of [1, -1]) bx(g, 0.12, 0.7, 6.6, body, s * 2.24, 1.0, 0);       // side skirts
+  bx(vp(g, 'trackL'), 0.9, 1.0, 7.2, tr, 1.75, 0.5, 0); bx(vp(g, 'trackR'), 0.9, 1.0, 7.2, tr, -1.75, 0.5, 0);
+  for (const x of [-1.78, 1.78]) for (let i = 0; i < 7; i++) cyl(vp(g, x > 0 ? 'trackL' : 'trackR'), 0.38, 0.38, 0.9, dark, x, 0.4, -2.9 + i * 0.97, 'x');
+  for (const s of [1, -1]) bx(vp(g, s > 0 ? 'skirtL' : 'skirtR'), 0.12, 0.7, 6.6, body, s * 2.24, 1.0, 0);       // side skirts
   decal(g, team, 0.9, 2.31, 1.05, -1.4, 'right'); decal(g, team, 0.9, -2.31, 1.05, -1.4, 'left');
   const t = new THREE.Group(), top = 0.8 + hh; g.add(t); g.userData.turrets = [t];
   if (kind === 'mbt') {
     t.position.set(0, top, -0.2);
     bx(t, 3.0, 0.85, 3.4, body, 0, 0.42, 0);
     for (const s of [1, -1]) { const w = bx(t, 1.0, 0.85, 1.4, body, s * 1.05, 0.42, 1.9); w.rotation.y = -s * 0.5; }
-    bx(t, 2.6, 0.7, 1.3, body, 0, 0.4, -2.2);                                   // bustle
-    cyl(t, 0.13, 0.13, 5.6, dark, 0, 0.45, 4.6); cyl(t, 0.22, 0.22, 0.8, dark, 0, 0.45, 4.0);
-    bx(t, 0.5, 0.4, 0.6, dark, 0.8, 1.05, 0.2); cyl(t, 0.04, 0.04, 1.0, dark, 0.8, 1.1, 0.9);   // remote gun
+    bx(vp(g, 'bustle', t), 2.6, 0.7, 1.3, body, 0, 0.4, -2.2);                                   // bustle
+    cyl(vp(g, 'gun', t), 0.13, 0.13, 5.6, dark, 0, 0.45, 4.6); cyl(vp(g, 'gun', t), 0.22, 0.22, 0.8, dark, 0, 0.45, 4.0);
+    bx(vp(g, 'rgun', t), 0.5, 0.4, 0.6, dark, 0.8, 1.05, 0.2); cyl(vp(g, 'rgun', t), 0.04, 0.04, 1.0, dark, 0.8, 1.1, 0.9);   // remote gun
     bx(t, 1.4, 0.12, 1.0, tm, -0.4, 0.9, -0.8);
   } else if (kind === 'ifv') {
     t.position.set(0.4, top, 0.6);
     bx(t, 1.9, 0.75, 2.1, body, 0, 0.37, 0);
-    cyl(t, 0.07, 0.07, 3.2, dark, 0, 0.4, 2.6);
-    bx(t, 0.55, 0.55, 1.4, dark, -1.25, 0.55, -0.1);                            // missile launcher box
+    cyl(vp(g, 'gun', t), 0.07, 0.07, 3.2, dark, 0, 0.4, 2.6);
+    bx(vp(g, 'box', t), 0.55, 0.55, 1.4, dark, -1.25, 0.55, -0.1);                            // missile launcher box
     bx(t, 1.2, 0.12, 0.9, tm, 0.1, 0.8, -0.5);
   } else {
     t.position.set(0, top, -1.2);
     bx(t, 3.1, 1.6, 4.2, body, 0, 0.8, 0);
-    cyl(t, 0.2, 0.22, 7, dark, 0, 0.9, 5.6); cyl(t, 0.3, 0.3, 0.7, dark, 0, 0.9, 9.0);
+    cyl(vp(g, 'gun', t), 0.2, 0.22, 7, dark, 0, 0.9, 5.6); cyl(vp(g, 'gun', t), 0.3, 0.3, 0.7, dark, 0, 0.9, 9.0);
     bx(t, 1.4, 0.12, 1.2, tm, 0, 1.65, -0.8);
   }
   if (d.big) g.scale.setScalar(Math.min(d.big, 1.15));
@@ -1157,13 +1167,13 @@ function mHumvee(team) {
   bx(g, 2.6, 0.9, 5.0, body, 0, 1.15, 0);
   bx(g, 2.5, 0.9, 2.6, body, 0, 2.05, -0.4);
   bx(g, 2.3, 0.6, 0.08, GLASS, 0, 2.15, 0.92); for (const s of [1, -1]) bx(g, 0.08, 0.5, 1.8, GLASS, s * 1.26, 2.15, -0.3);
-  bx(g, 2.4, 0.5, 1.7, body, 0, 1.75, 1.6);
-  for (const z of [1.7, -1.7]) for (const x of [-1.25, 1.25]) cyl(g, 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
+  bx(vp(g, 'hood'), 2.4, 0.5, 1.7, body, 0, 1.75, 1.6);
+  for (const z of [1.7, -1.7]) for (const x of [-1.25, 1.25]) cyl(vp(g, wheelKey(x, z)), 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
   bx(g, 2.52, 0.12, 2.62, tm, 0, 2.55, -0.4);
   decal(g, team, 0.9, 1.31, 1.2, -0.6, 'right'); decal(g, team, 0.9, -1.31, 1.2, -0.6, 'left');
   const t = new THREE.Group(); t.position.set(0, 2.5, -0.6);
-  cyl(t, 0.5, 0.5, 0.2, dark, 0, 0.1, 0, 'y'); bx(t, 0.9, 0.6, 0.1, dark, 0, 0.5, 0.45);
-  bx(t, 0.25, 0.25, 0.7, dark, 0, 0.55, 0.3); cyl(t, 0.05, 0.05, 1.4, dark, 0, 0.55, 1.2);
+  cyl(t, 0.5, 0.5, 0.2, dark, 0, 0.1, 0, 'y'); const hg = vp(g, 'gun', t); bx(hg, 0.9, 0.6, 0.1, dark, 0, 0.5, 0.45);
+  bx(hg, 0.25, 0.25, 0.7, dark, 0, 0.55, 0.3); cyl(hg, 0.05, 0.05, 1.4, dark, 0, 0.55, 1.2);
   const gn = figure(team === ALLY ? 0x8b8462 : 0x4f6040); gn.position.set(0, 0.5, -0.2); gn.userData.person = true; t.add(gn);
   g.add(t); g.userData.turrets = [t];
   g.userData.teamMat = tm; return g;
@@ -1174,13 +1184,13 @@ function mStryker(team) {
   const body = team === ALLY ? skin('camo', 0xa89a72, 0x8f8360, 0xb6a985, 6) : skin('splinter', 0x5f6e45, 0x4a5838, 0x76804f, 6);
   bx(g, 3.0, 1.5, 7.0, body, 0, 1.6, 0);
   const f = bx(g, 3.0, 0.2, 1.4, body, 0, 2.15, 3.8); f.rotation.x = 0.55;
-  for (const z of [2.5, 1.2, -1.2, -2.5]) for (const x of [-1.45, 1.45]) cyl(g, 0.6, 0.6, 0.45, dark, x, 0.6, z, 'x');
+  for (const z of [2.5, 1.2, -1.2, -2.5]) for (const x of [-1.45, 1.45]) cyl(vp(g, wheelKey(x, z)), 0.6, 0.6, 0.45, dark, x, 0.6, z, 'x');
   decal(g, team, 0.9, 1.51, 1.8, -0.8, 'right'); decal(g, team, 0.9, -1.51, 1.8, -0.8, 'left');
   const t = new THREE.Group(); t.position.set(0, 2.35, -0.6);
   bx(t, 1.8, 0.8, 1.8, body, 0, 0.4, 0);
-  for (const s of [1, -1]) { bx(t, 0.5, 0.6, 1.6, dark, s * 1.2, 0.6, 0.1); for (const y of [0.45, 0.75]) cyl(t, 0.1, 0.1, 0.05, MISSILE, s * 1.2, y, 0.92); }
-  cyl(t, 0.06, 0.06, 2.2, dark, 0.3, 0.45, 1.7);
-  bx(t, 0.6, 0.4, 0.4, dark, 0, 1.0, -0.4);                                     // radar
+  for (const s of [1, -1]) { const pg = vp(g, s > 0 ? 'podL' : 'podR', t); bx(pg, 0.5, 0.6, 1.6, dark, s * 1.2, 0.6, 0.1); for (const y of [0.45, 0.75]) cyl(pg, 0.1, 0.1, 0.05, MISSILE, s * 1.2, y, 0.92); }
+  cyl(vp(g, 'gun', t), 0.06, 0.06, 2.2, dark, 0.3, 0.45, 1.7);
+  bx(vp(g, 'radar', t), 0.6, 0.4, 0.4, dark, 0, 1.0, -0.4);                                     // radar
   bx(t, 1.2, 0.12, 0.8, tm, 0, 0.82, -0.3);
   g.add(t); g.userData.turrets = [t];
   g.userData.teamMat = tm; return g;
@@ -1195,15 +1205,15 @@ function mModernShip(team, d) {
   const tall = d.stealthShip ? 1.4 : 1;
   const block = part(g, new THREE.CylinderGeometry(beam * 0.3, beam * 0.44, h * 1.3 * tall, 4), sup, 0, deck + h * 0.65 * tall, len * 0.08);
   block.rotation.y = Math.PI / 4; block.scale.z = len * 0.2 / beam;
-  for (const s of [1, -1]) { const r = bx(g, 0.2, h * 0.5, h * 0.5, mat(0x3a4148), s * beam * 0.27, deck + h * 0.85 * tall, len * 0.08 + beam * 0.15); r.rotation.y = s * 0.6; }   // radar panels
-  bx(g, beam * 0.3, h * 0.15, beam * 0.12, GLASS, 0, deck + h * 1.15 * tall, len * 0.08 + beam * 0.3);
+  for (const s of [1, -1]) { const r = bx(vp(g, s > 0 ? 'radarL' : 'radarR'), 0.2, h * 0.5, h * 0.5, mat(0x3a4148), s * beam * 0.27, deck + h * 0.85 * tall, len * 0.08 + beam * 0.15); r.rotation.y = s * 0.6; }   // radar panels
+  bx(vp(g, 'bridge'), beam * 0.3, h * 0.15, beam * 0.12, GLASS, 0, deck + h * 1.15 * tall, len * 0.08 + beam * 0.3);
   if (!d.stealthShip) {
-    const mast = part(g, new THREE.CylinderGeometry(beam * 0.04, beam * 0.12, h * 2, 4), dark, 0, deck + h * 2.2, len * 0.06); mast.rotation.y = Math.PI / 4;
-    bx(g, beam * 0.4, 0.15, 0.15, dark, 0, deck + h * 2.6, len * 0.06);
-    for (let i = 0; i < (d.funnels || 1); i++) bx(g, beam * 0.26, h * 0.7, len * 0.05, sup, 0, deck + h * 0.55, -len * 0.06 - i * len * 0.08);
+    const mast = part(vp(g, 'mast'), new THREE.CylinderGeometry(beam * 0.04, beam * 0.12, h * 2, 4), dark, 0, deck + h * 2.2, len * 0.06); mast.rotation.y = Math.PI / 4;
+    bx(vp(g, 'mast'), beam * 0.4, 0.15, 0.15, dark, 0, deck + h * 2.6, len * 0.06);
+    for (let i = 0; i < (d.funnels || 1); i++) bx(vp(g, 'funnel' + i), beam * 0.26, h * 0.7, len * 0.05, sup, 0, deck + h * 0.55, -len * 0.06 - i * len * 0.08);
   }
   const vls = mat(0x3d4247), nV = d.vls || 2;
-  for (let i = 0; i < nV; i++) bx(g, beam * 0.4, 0.15, len * 0.07, vls, 0, deck + 0.05, (i % 2 ? -1 : 1) * len * (0.2 + Math.floor(i / 2) * 0.08));
+  for (let i = 0; i < nV; i++) bx(vp(g, 'vls' + i), beam * 0.4, 0.15, len * 0.07, vls, 0, deck + 0.05, (i % 2 ? -1 : 1) * len * (0.2 + Math.floor(i / 2) * 0.08));
   bx(g, beam * 0.7, 0.12, len * 0.14, mat(0x6b7076), 0, deck + 0.07, -len * 0.38);                 // helicopter deck
   bx(g, beam * 0.5, 0.14, 0.3, mat(0xe0e0d8), 0, deck + 0.08, -len * 0.38);
   const turrets = [], tz = [];
@@ -1213,9 +1223,9 @@ function mModernShip(team, d) {
     const t = new THREE.Group(); t.position.set(0, deck, z);
     const sh = part(t, new THREE.CylinderGeometry(beam * 0.12, beam * 0.22, h * 0.4, 6), sup, 0, h * 0.2, 0); sh.scale.z = 1.3;
     cyl(t, beam * 0.025, beam * 0.03, beam * 0.9, dark, 0, h * 0.25, beam * 0.55);
-    g.add(t); turrets.push(t);
+    g.add(t); vpSet(g, 't' + turrets.length, t); turrets.push(t);
   }
-  bx(g, 0.15, 2.2, 3.4, tm, 0, deck + h * 1.4 * tall, -len * 0.02);
+  bx(vp(g, 'flag'), 0.15, 2.2, 3.4, tm, 0, deck + h * 1.4 * tall, -len * 0.02);
   bx(g, beam * 0.5, 0.2, len * 0.12, tm, 0, deck + h * 1.32 * tall, len * 0.08);
   for (let i = 0; i < 4; i++) {
     const f = figure(team === ALLY ? 0x2f4a6e : 0x30384a);
@@ -1231,11 +1241,11 @@ function mModernSub(team, d) {
   const n = part(g, new THREE.SphereGeometry(r, 10, 7), hull, 0, -r * 0.3, len * 0.31); n.scale.z = 1.6;
   cyl(g, r, r * 0.15, len * 0.3, hull, 0, -r * 0.3, -len * 0.46);
   bx(g, r * 0.55, r * 1.6, len * 0.12, hull, 0, r * 1.1, len * 0.14);
-  bx(g, r * 2.6, 0.2, len * 0.04, hull, 0, r * 1.3, len * 0.15);
+  bx(vp(g, 'planes'), r * 2.6, 0.2, len * 0.04, hull, 0, r * 1.3, len * 0.15);
   bx(g, r * 0.57, 0.4, len * 0.121, tm, 0, r * 1.85, len * 0.14);
-  cyl(g, 0.12, 0.12, r, dark, 0, r * 2.3, len * 0.16, 'y');
-  bx(g, r * 2.4, 0.2, len * 0.05, hull, 0, -r * 0.3, -len * 0.56); bx(g, 0.2, r * 2.4, len * 0.05, hull, 0, -r * 0.3, -len * 0.56);
-  bx(g, 0.15, 2, 2.6, tm, 0, r * 0.9 + 1.4, -len * 0.56);
+  cyl(vp(g, 'scope'), 0.12, 0.12, r, dark, 0, r * 2.3, len * 0.16, 'y');
+  const tl = vp(g, 'tail'); bx(tl, r * 2.4, 0.2, len * 0.05, hull, 0, -r * 0.3, -len * 0.56); bx(tl, 0.2, r * 2.4, len * 0.05, hull, 0, -r * 0.3, -len * 0.56);
+  bx(tl, 0.15, 2, 2.6, tm, 0, r * 0.9 + 1.4, -len * 0.56);
   const t = new THREE.Group(); t.position.set(0, r * 0.7, len * 0.25); g.add(t);   // (the deck gun is gone; torpedoes and missiles fire from the hull)
   g.userData.turrets = [t]; g.userData.teamMat = tm; return g;
 }
@@ -1312,11 +1322,11 @@ function mLauncher(team, d) {
   const body = team === ALLY ? skin('camo', 0xa89a72, 0x8f8360, 0xb6a985, 6) : skin('splinter', 0x5f6e45, 0x4a5838, 0x76804f, 6);
   const pat = d.kind === 'patriot', L = pat ? 8.4 : 7;
   bx(g, 2.8, 0.6, L, body, 0, 1.2, 0);
-  bx(g, 2.7, 1.7, 2.0, body, 0, 2.2, L / 2 - 1.0);                                // cab
-  bx(g, 2.5, 0.6, 0.08, GLASS, 0, 2.6, L / 2 + 0.01);
-  for (const s of [1, -1]) bx(g, 0.08, 0.5, 1.4, GLASS, s * 1.36, 2.6, L / 2 - 0.9);
+  const cab = vp(g, 'cab'); bx(cab, 2.7, 1.7, 2.0, body, 0, 2.2, L / 2 - 1.0);                                // cab
+  bx(cab, 2.5, 0.6, 0.08, GLASS, 0, 2.6, L / 2 + 0.01);
+  for (const s of [1, -1]) bx(cab, 0.08, 0.5, 1.4, GLASS, s * 1.36, 2.6, L / 2 - 0.9);
   const zs = pat ? [2.9, 1.6, -1.6, -2.9] : [2.4, -0.8, -2.4];
-  for (const z of zs) for (const x of [-1.35, 1.35]) cyl(g, 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
+  for (const z of zs) for (const x of [-1.35, 1.35]) cyl(vp(g, wheelKey(x, z)), 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
   decal(g, team, 0.8, 1.41, 1.2, -0.8, 'right'); decal(g, team, 0.8, -1.41, 1.2, -0.8, 'left');
   const t = new THREE.Group(); t.position.set(0, 1.55, pat ? -1.2 : -1.0);
   if (pat) {
