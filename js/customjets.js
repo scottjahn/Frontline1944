@@ -291,7 +291,7 @@ function jetFly(j) {
   turn = Math.round(Math.min(2.1, Math.max(0.6, turn)) * 100) / 100;
   const maxHp = Math.round(Math.min(500, 60 + hp + m * 0.8));
   // lopsided: more lift one side rolls it away, more thrust one side yaws it away, more weight one side drags it down
-  const pull = Math.max(-0.4, Math.min(0.4, -0.06 * rollM / Math.max(1, liftA) * 2 - 0.08 * yawT / Math.max(1, T) + 0.4 * com.x));
+  const pull = Math.max(-0.4, Math.min(0.4, -0.3 * rollM / Math.max(1, liftA) - 0.08 * yawT / Math.max(1, T) + 0.4 * com.x));
   // the gun: the strongest fitted fires; more guns fire faster
   const best = guns.slice().sort((a, b) => b.gun.dmg - a.gun.dmg)[0];
   const gun = best ? Object.assign({}, best.gun, { rate: Math.round(best.gun.rate / Math.min(2, 1 + 0.4 * (guns.length - 1)) * 1000) / 1000 }) : null;
@@ -463,6 +463,53 @@ function jetDefOf(j) {
     camDist: Math.max(30, Math.min(48, len * 1.9)), camH: 7, gear: Math.max(1.6, 0.7 - s.lo.y),
     cost: s.cost, aiCost: Math.round(s.cost * 0.55), gun: s.gun, gunLabel: s.gunName, alt: s.alt, desc: jetDesc(j)
   });
+}
+// ---- battle damage on a Workshop jet. Every so often a hit takes a part off, with whatever is stuck to it, and the jet
+// flies on what's left: a wing gone rolls it and drags it down, no engine makes it a glider, no fin makes it snake about.
+// This runs in the sim (custom jets are single player, so it never has to go over the network).
+const JET_FIXED = { tube_s: 1, tube_m: 1, tube_l: 1, bay: 1 };
+function jetHit(u, amt) {
+  const j = u.def.cj; if (!j || u.hp <= 0) return;
+  u.cjHits = (u.cjHits || 0) + amt;
+  const step = u.maxHp * 0.13; if (u.cjHits < step) return;
+  u.cjHits -= step;
+  const lost = new Set(u.cjLost || []), left = { parts: j.parts.filter(p => !lost.has(p.k)) };
+  const cand = left.parts.filter(p => p.p && !JET_FIXED[p.t] && !JET_KITBY[p.t].gun);
+  if (!cand.length) return;
+  // the bigger the part, the likelier it is to be the one hit
+  const w = cand.map(p => { const b = jetBox(p).h; return b[0] * b[1] + b[1] * b[2] + b[0] * b[2] + 0.3; });
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0;
+  while (i < cand.length - 1 && (r -= w[i]) > 0) i++;
+  const p = cand[i], gone = jetTree(left, p);
+  for (const q of gone) lost.add(q.k);
+  u.cjLost = [...lost];
+  const was = u.cjFly || {}; jetRefly(u); const c = u.cjFly;
+  const x = jetBox(p).c.x, side = x > 0.4 ? 'left ' : x < -0.4 ? 'right ' : '', D = JET_KITBY[p.t];
+  let msg = `Your ${side}${D.name.toLowerCase()} is shot off${gone.length > 1 ? `, and ${gone.length - 1} part${gone.length > 2 ? 's' : ''} with it` : ''}!`;
+  if (c.dw && !was.dw) msg += ` It's rolling ${c.dw > 0 ? 'left' : 'right'} and sinking: steer ${c.dw > 0 ? 'right' : 'left'} to hold it.`;
+  else if (Math.abs(c.pull) >= 0.05 && Math.abs(c.pull) > Math.abs(was.pull || 0) + 0.02) msg += ` It pulls to the ${c.pull > 0 ? 'left' : 'right'}.`;
+  if (!c.thrust && was.thrust !== 0) msg += ' No engines left: you\'re gliding, so head for home.';
+  if (c.wobble && !was.wobble) msg += ' No fin: it snakes about.';
+  if (c.lift < 0.7 && !c.dw && !((was.lift || 1) < 0.7)) msg += ' Not enough wing: it\'s sinking.';
+  if (c.turn < (was.turn || 1) - 0.05 && !c.dw) msg += ' Slower to turn.';
+  tellU(u, msg, 'bad');
+}
+// work out how a jet flies with its lost parts gone, as changes to the design's own flying (see airHurt in sim.js)
+function jetRefly(u) {
+  const d = u.def, j = d.cj, lost = new Set(u.cjLost || []);
+  if (!lost.size) { u.cjFly = null; return; }
+  const s0 = jetStats(j), s = jetFly({ parts: j.parts.filter(p => !lost.has(p.k)), stealth: j.stealth });
+  const lift = s0.liftA ? s.liftA / s0.liftA : 1, pull = Math.max(-0.4, Math.min(0.4, s.pull || 0));
+  const wobble = s.sideA < s0.sideA * 0.5 ? 0.22 : 0;
+  u.cjFly = {
+    lift, wobble, thrust: s.T ? 1 : 0,
+    dw: Math.abs(pull) >= 0.25 ? Math.sign(pull) : 0,                 // badly lopsided: flies like a plane with a wing gone
+    pull: pull - (d.pull || 0),
+    turn: Math.max(0.35, Math.min(1.1, s.turn / s0.turn)),
+    power: s.T ? Math.max(0.5, Math.min(1, s.speed / s0.speed)) : 0.55,
+    sink: lift < 0.7 ? Math.min(0.25, (0.7 - lift) * 0.4) : 0,
+    climb: !s.T ? -0.12 : lift < 0.5 ? -0.06 : lift < 0.8 ? 0.06 : 9
+  };
 }
 const Hangar = {
   list: [],

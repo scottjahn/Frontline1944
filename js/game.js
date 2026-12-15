@@ -235,16 +235,30 @@ function damageView(u, v, dt) {
   if (v.hp0 === undefined) v.hp0 = u.hp;
   const lost = v.hp0 - u.hp; v.hp0 = u.hp;
   // patched up again (repairs): put a fresh model back together
-  if ((v.chip || v.wingOff) && f > 0.85) {
+  if ((v.chip || v.wingOff || (v.cjGone && !(u.cjLost && u.cjLost.length))) && f > 0.85) {
     scene.remove(m); v.mesh = buildModel(d, d.team !== undefined ? d.team : KIT[u.team]); scene.add(v.mesh);
     if (v.mesh.userData.teamMat) v.mesh.userData.teamMat.color.setHex(TEAM_COL[u.team]);
-    v.chip = v.wingOff = 0; return;
+    v.chip = v.wingOff = 0; v.cjGone = null; return;
   }
   if (lost > 0.5 && near) {                                  // a hit: a spark where it landed, and bits off a heavy one
     const r = (d.domain === 'sea' ? (d.len || 20) * 0.35 : d.radius || 4) * 0.6;
     DV.set(u.pos.x + rnd(-r, r), u.pos.y + (d.centerY || 0) + rnd(-r * 0.2, r * 0.4), u.pos.z + rnd(-r, r));
     fxSpawn(DV, 0xfff0b0, 0.3, 1.4 + Math.min(8, lost / u.maxHp * 30), 0.12);
     if (lost > u.maxHp * 0.06) { fxSpawn(DV, 0xff8a30, 0.5, 3, 0.3); chunks(DV, 2 + (Math.random() * 3 | 0), d.domain === 'sea' ? 1 : 0.45, looseVel(u, DK), 9); }
+  }
+  // a jet built in the Hangar loses the parts the sim says were shot off, each with what's stuck to it
+  if (ud.cjParts && u.cjLost && u.cjLost.length > (v.cjGone || 0)) {
+    m.updateMatrixWorld(true);
+    for (const k of u.cjLost.slice(v.cjGone || 0)) {
+      const p = ud.cjParts[k]; if (!p || !inModel(p, m)) continue;       // gone already, with the part it was stuck to
+      const b = new THREE.Box3().setFromObject(p); if (b.isEmpty()) continue;
+      b.getCenter(DV); const lx = m.worldToLocal(DV.clone()).x;
+      fxSpawn(DV, 0xffd060, 0.8, 4, 0.3); fxSpawn(DV, 0xff6a10, 0.8, 3.5, 0.5); chunks(DV, 4, 0.4, looseVel(u, DK), 9);
+      if (near) playSfx('shell', DV);
+      detachPart(p, u, sideDir(u, DK).multiplyScalar(Math.sign(lx || 1) * rnd(4, 9)).setY(rnd(2, 5)), Math.random() < 0.5 ? rnd(2, 5) : 0);
+    }
+    v.cjGone = u.cjLost.length;
+    ud.burners = ud.burners.filter(b => inModel(b, m));
   }
   // aircraft come apart in stages: an aileron at 60%, a whole wing at 30%
   if (d.domain === 'air' && ud.wingG) {
@@ -267,7 +281,7 @@ function damageView(u, v, dt) {
       chunks(DV, 6, 0.5, looseVel(u, DK), 10);
     }
   }
-  if (v.wingOff) {                                           // dragged down toward the missing wing, shaking
+  if (v.wingOff || (ud.cjParts && u.dmgW)) {                 // dragged down toward the missing wing, shaking
     m.rotation.z += Math.sin(time * 23 + u.id) * 0.04;      // the roll toward the missing wing is the sim's (airHurt)
     m.rotation.x += Math.sin(time * 17 + u.id) * 0.02;
   }
@@ -298,6 +312,7 @@ function breakUp(u, v, m) {
   m.updateMatrixWorld(true);
   if (d.domain === 'air') {
     if (ud.wingG) for (const s of [1, -1]) if (ud.wingG[s] && Math.random() < 0.75) { detachPart(ud.wingG[s], u, sideDir(u, DK).multiplyScalar(s * rnd(8, 16)).setY(rnd(2, 8)), rnd(4, 9)); delete ud.wingG[s]; }
+    if (ud.cjParts) for (const k in ud.cjParts) { const p = ud.cjParts[k]; if (p.parent !== m && inModel(p, m) && Math.random() < 0.3) detachPart(p, u, DK.set(rnd(-10, 10), rnd(3, 9), rnd(-10, 10)), rnd(0, 5)); }
     if (ud.tailG && Math.random() < 0.7) { detachPart(ud.tailG, u, DK.set(rnd(-6, 6), rnd(4, 10), rnd(-6, 6)), rnd(2, 6)); ud.tailG = null; }
     chunks(m.position, 7, 0.6, vel, 14);
   } else if (d.domain === 'land') {

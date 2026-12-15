@@ -385,6 +385,14 @@ function requisition(id, team) {
 function airHurt(u) {
   const f = u.hp / u.maxHp, s = u.id % 2 ? 1 : -1, d = u.def, h = HURT;
   if (d.heli || !u.maxHp) { h.turn = h.power = 1; h.pull = h.sink = 0; h.climb = 9; return h; }
+  if (d.cj) {                                       // a jet built in the Hangar loses whole parts instead (jetHit in customjets.js)
+    if (f > 0.85 && u.cjLost && u.cjLost.length) { u.cjLost = []; u.cjFly = null; u.cjHits = 0; tellU(u, 'Repaired: every part is back on.', 'good'); }
+    const c = u.cjFly; u.dmgA = 0; u.dmgW = c ? c.dw : 0;
+    h.turn = c ? c.turn * (c.dw ? 0.6 : 1) : 1; h.sink = c ? c.sink + (c.dw ? 0.1 : 0) : 0; h.climb = c ? Math.min(c.climb, c.dw ? -0.03 : 9) : 9;
+    h.power = (c ? c.power : 1) * (f < 0.45 ? 0.9 : 1);
+    h.pull = (d.pull || 0) + (c ? c.pull + (c.wobble ? Math.sin(time * 1.7 + u.id) * c.wobble : 0) : 0);
+    return h;
+  }
   if (f > 0.85) u.dmgA = u.dmgW = 0;
   if (f < 0.6 && !u.dmgA) { u.dmgA = s; tellU(u, `Your ${s > 0 ? 'left' : 'right'} aileron is shot away: the plane rolls slowly and pulls ${s > 0 ? 'left' : 'right'}.`, 'bad'); }
   if (f < 0.3 && !u.dmgW) { u.dmgW = s; tellU(u, `You've lost your ${s > 0 ? 'left' : 'right'} wing! The plane is rolling ${s > 0 ? 'left' : 'right'} and sinking: steer ${s > 0 ? 'right' : 'left'} to hold it level.`, 'bad'); }
@@ -418,7 +426,7 @@ function moveAir(u, dt) {
   if (dw && step * dw < 0) step = clamp(step, -mt * 0.25, mt * 0.25);   // with one wing it barely turns away from the missing side
   u.yaw += step + hurt.pull * dt;
   u.pitch = clamp(u.pitch + clamp(Math.min(wp, hurt.climb) - u.pitch, -mt * 0.8, mt * 0.8) - hurt.sink * dt, -1.2, 1.2);
-  let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0) - (d.pull || 0) * 2;
+  let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0) - (d.cj ? hurt.pull * 2 : 0);   // a Hangar jet leans into its pull
   if (dw) tr = dw > 0 ? Math.min(tr, -0.5) : Math.max(tr, 0.5);     // the good wing lifts: it always leans toward the missing one
   u.roll += (tr - u.roll) * Math.min(1, dt * 4);
   u.speed += (d.speed * u.throttleT * hurt.power - u.speed) * Math.min(1, dt * 0.8);
@@ -676,6 +684,7 @@ function damage(u, amt, att, pl) {
   if (!pl) amt *= 0.45;            // AI gunnery is weaker than the players': keeps the war from burning out
   if (u.cover > 0.35) amt *= 0.75; // the trees soak up some of it
   u.hp -= amt;
+  if (u.def.cj && typeof jetHit === 'function') jetHit(u, amt);   // a Hangar jet loses parts (customjets.js)
   if (u.ctrl) Out.hurt(u.ctrl);
   if (u.def.domain === 'sea' && !u.ctrl && !u.rolled && u.hp < u.maxHp * 0.25) {
     u.rolled = true;

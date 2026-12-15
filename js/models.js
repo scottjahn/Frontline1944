@@ -974,21 +974,28 @@ function mCustomJet(team, d) {
   const j = d.cj, s = jetStats(j), g = new THREE.Group(), ud = g.userData, o = jetLook(j, team), burners = [];
   o.burners = burners;
   ud.jet = true; ud.burners = burners; ud.ailerons = []; ud.stabs = []; ud.canards = []; ud.strobes = []; ud.teamMat = o.tm; ud.hot = [];
-  const cz = (s.lo.z + s.hi.z) / 2, shift = new THREE.Matrix4().makeTranslation(0, 0, -cz);
+  // each part is a group of its own (its meshes baked into model space), inside the group of the part it's stuck to,
+  // so a part shot off in battle (damageView in game.js) takes everything on it along
+  const cz = (s.lo.z + s.hi.z) / 2, shift = new THREE.Matrix4().makeTranslation(0, 0, -cz), parts = ud.cjParts = {};
   for (const p of j.parts) {
     o.fin = s.finBig && s.finBig.p.k === p.k;
-    const pg = jetPartMesh(p, o), M = shift.clone().multiply(jetPM(p));
-    for (const c of pg.children.slice()) { c.applyMatrix4(M); g.add(c); }
+    const pg = jetPartMesh(p, o), M = shift.clone().multiply(jetPM(p)), grp = new THREE.Group();
+    for (const c of pg.children.slice()) { c.applyMatrix4(M); grp.add(c); }
+    grp.userData.k = p.k; parts[p.k] = grp;
   }
-  for (let i = 0; i < burners.length; i += 2) ud.hot.push(burners[i].position.toArray());
-  for (const f of burners) f.userData.len = f.scale.z;
-  // roundels on the biggest wings, lights on the wingtips and the spine
-  for (const w of [s.wingL, s.wingR]) if (w) { const c = w.p._c; decal(g, team, Math.min(2.2, 0.6 + w.a * 0.07), c.x, c.y + 0.14, c.z - cz, 'up'); }
-  if (s.hi.x > 1.5) { navLight(g, 0, s.hi.x + 0.05, -0.1, s.com.z - cz - 1); navLight(g, 1, s.lo.x - 0.05, -0.1, s.com.z - cz - 1); }
+  for (const p of j.parts) (parts[p.p] || g).add(parts[p.k]);
+  for (const f of burners) { f.userData.len = f.scale.z; ud.hot.push(f.position.toArray()); }
+  ud.hot = ud.hot.filter((h, i) => i % 2 === 0);
+  // roundels on the biggest wings, lights on their tips and on the spine
+  for (const w of [s.wingL, s.wingR]) if (w) {
+    const c = w.p._c, wg = parts[w.p.k], tip = jetBox(w.p);
+    decal(wg, team, Math.min(2.2, 0.6 + w.a * 0.07), c.x, c.y + 0.14, c.z - cz, 'up');
+    const far = tip.c.clone().addScaledVector(tip.ax[1], tip.h[1] * 0.95);
+    navLight(wg, w === s.wingL ? 0 : 1, far.x, far.y, far.z - cz);
+  }
   ud.strobes.push(navLight(g, 0, 0, 1.0, s.com.z - cz), navLight(g, 0, 0, -1.0, s.com.z - cz + 1));
   gearSet(g, ud, (d.gear || 1.9), -0.75, Math.min(s.hi.z - cz - 2.5, 4.5), [[1.3, s.com.z - cz - 1], [-1.3, s.com.z - cz - 1]], o.body);
-  splitAir(g, 1.3, s.lo.z - cz + (s.hi.z - s.lo.z) * 0.2, 3.5);
-  mergeParts(g);
+  for (const k in parts) mergeParts(parts[k]);
   return g;
 }
 // all the moving parts of a jet, every frame. u needs speed, roll, pitch, takeoff and id.
