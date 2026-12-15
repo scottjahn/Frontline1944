@@ -520,8 +520,11 @@ function steerMissile(p, dt) {
 }
 function shoot(u, w, aim, xs) {
   const d = u.def, o = T2;
-  const nose = d.domain === 'air' && !d.heli;
-  if (nose) { fwd(u.yaw, u.pitch, T3); o.copy(u.pos).addScaledVector(T3, d.radius); }
+  const nose = d.domain === 'air' && !d.heli && !d.gunship;
+  if (d.gunship) {                       // side guns in the left of the fuselage, firing down only
+    o.set(u.pos.x + Math.cos(u.yaw) * 2, u.pos.y - 1, u.pos.z - Math.sin(u.yaw) * 2);
+    if (aim.y > o.y - 5) return;
+  } else if (nose) { fwd(u.yaw, u.pitch, T3); o.copy(u.pos).addScaledVector(T3, d.radius); }
   else {
     const y = Math.atan2(aim.x - u.pos.x, aim.z - u.pos.z), k = d.len ? d.beam * 0.7 : 2.6;
     o.set(u.pos.x + Math.sin(y) * k, u.pos.y + (d.heli ? -0.9 : (d.centerY || 1) + (d.len ? d.beam * 0.6 : 0.8)), u.pos.z + Math.cos(y) * k);
@@ -709,13 +712,14 @@ function weight(d, e) {
     case 'infantry': case 'tank': return ed === 'land' ? 2 : ed === 'bld' ? 1.5 : ed === 'sea' ? 0.4 : 0;
     case 'warship': case 'carrier': return ed === 'sea' ? 2 : ed === 'land' ? 1 : ed === 'bld' ? 1 : 0;
     case 'heli': return ed === 'land' ? 2.5 : ed === 'bld' ? 1 : ed === 'sea' ? 0.8 : 0.4;
+    case 'gunship': return ed === 'land' ? 2.5 : ed === 'bld' ? 2 : ed === 'sea' ? 1.2 : 0;
     case 'sub': return ed === 'sea' ? 2 : 0;
   }
   return 0;
 }
 function pickTarget(u) {
   const d = u.def; if (!d.gun && !d.alt) { u.target = null; return; }
-  const far = d.role === 'bomber' || d.role === 'torpedo';
+  const far = d.role === 'bomber' || d.role === 'torpedo' || d.role === 'gunship';
   const sight = far ? 99999 : (d.domain === 'air' ? 1300 : d.domain === 'sea' ? 950 : Math.max(520, d.gun ? d.gun.range : 0)) * World.vis;
   let best = null, bs = 1e9;
   for (const e of units) {
@@ -796,6 +800,13 @@ function aiAir(u, dt) {
       const tf = Math.sqrt(Math.max(0, 2 * (u.pos.y - t.pos.y) / 40)), lead = u.speed * tf;
       if (u.cdAlt <= 0 && al < 0.25 && hd < lead + d.alt.count * 5 && hd > lead - 30) fireAlt(u, t.pos);
       if (hd < 40 || (hd < 260 && al > 1)) setBreak(u, 8, 1000, alt);
+    } else if (d.role === 'gunship') {
+      // a pylon turn: aim for a point a little further round a circle about the target, so it stays off the left wing
+      const a = Math.atan2(u.pos.x - t.pos.x, u.pos.z - t.pos.z) + (hd > 600 ? 0 : 0.7);
+      g.set(t.pos.x + Math.sin(a) * 340, Math.max(gr, t.pos.y) + 210, t.pos.z + Math.cos(a) * 340);
+      const dist = u.pos.distanceTo(t.pos); centerOf(t, TA).addScaledVector(t.vel, dist / d.gun.vel);
+      if (dist < d.gun.range) fireGun(u, TA, 0.02);
+      if (u.cdAlt <= 0 && dist < d.alt.range) fireAlt(u, TA);
     } else if (d.role === 'torpedo') {
       g.set(t.pos.x, World.water + (hd > 650 ? 90 : 20), t.pos.z);
       if (hd < 340 && al < 0.15 && u.pos.y < World.water + 60) { fireAlt(u, t.pos); setBreak(u, 5, 800, World.water + 120, true); }
@@ -1192,7 +1203,10 @@ function controlUnit(pl, dt) {
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
     u.hv.set((sy * f + cy * st) * d.speed, up * d.speed * 0.5, (cy * f - sy * st) * d.speed); u.aimYaw = c.yaw;
   } else if (d.domain === 'air') {
-    u.steer.copy(c.aimDir);
+    if (d.gunship) {                   // A/D bank, E/Q climb or dive: the mouse is free to aim the side guns
+      const turn = (c.a ? 1 : 0) - (c.d ? 1 : 0), up = (c.e ? 1 : 0) - (c.q ? 1 : 0);
+      fwd(u.yaw + turn * 0.8, up * 0.35, u.steer);
+    } else u.steer.copy(c.aimDir);
     if (c.w) u.throttleT = Math.min(1.2, u.throttleT + dt * 0.5);
     if (c.s) u.throttleT = Math.max(0.55, u.throttleT - dt * 0.5);
   } else {

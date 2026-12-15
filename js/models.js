@@ -192,6 +192,9 @@ function mBomber(team, d) {
   const t = part(g, new THREE.SphereGeometry(0.7, 6, 5), GLASS, 0, 1.5, -1);
   t.scale.y = 0.7; t.visible = !d.cargoLook;
   if (d.cargoLook) bx(g, 2.72, 0.7, 6, tm, 0, 0, -2);
+  if (d.gunship) for (const [z, r, l] of [[5.5, 0.18, 2.2], [0.5, 0.28, 2.6], [-4.5, 0.45, 3.2]]) {   // 25mm, 40mm and 105mm out of the left side
+    cyl(g, r, r, l, dark, 1.2 + l / 2, -0.6, z, 'x');
+  }
   for (const x of [-10.5, 10.5]) decal(g, team, 3.4, x, 0.2, 1.5, 'up');
   decal(g, team, 2.1, 1.47, 0, -5, 'right'); decal(g, team, 2.1, -1.47, 0, -5, 'left');
   if (d.big) g.scale.setScalar(d.big);
