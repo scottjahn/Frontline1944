@@ -393,7 +393,7 @@ function moveAir(u, dt) {
   if (Math.abs(u.pos.x) > MAP.x + 200 || Math.abs(u.pos.z) > MAP.z + 200) { dir.set(-u.pos.x, 60 - u.pos.y * 0.2, -u.pos.z).normalize(); }
   if (u.pos.y > 520 && dir.y > 0) { dir.y = 0; dir.normalize(); }
   const wy = Math.atan2(dir.x, dir.z), wp = Math.asin(clamp(dir.y, -1, 1));
-  const dy = angDiff(wy, u.yaw), mt = d.turn * dt;
+  const dy = angDiff(wy, u.yaw), mt = (u.ctrl && u.orbitW || d.turn) * dt;   // orbitW: a gunship's autopilot circle
   u.yaw += clamp(dy, -mt, mt);
   u.pitch = clamp(u.pitch + clamp(wp - u.pitch, -mt * 0.8, mt * 0.8), -1.2, 1.2);
   u.roll += (clamp(-dy * 1.6, -1.25, 1.25) - u.roll) * Math.min(1, dt * 4);
@@ -1203,9 +1203,14 @@ function controlUnit(pl, dt) {
     const sy = Math.sin(c.yaw), cy = Math.cos(c.yaw);
     u.hv.set((sy * f + cy * st) * d.speed, up * d.speed * 0.5, (cy * f - sy * st) * d.speed); u.aimYaw = c.yaw;
   } else if (d.domain === 'air') {
-    if (d.gunship) {                   // A/D bank, E/Q climb or dive: the mouse is free to aim the side guns
-      const turn = (c.a ? 1 : 0) - (c.d ? 1 : 0), up = (c.e ? 1 : 0) - (c.q ? 1 : 0);
-      fwd(u.yaw + turn * 0.8, up * 0.35, u.steer);
+    u.orbitW = 0;
+    if (d.gunship && u.diveT > 0.5) {  // gunner: the autopilot flies a left-hand circle and the mouse is free to aim the guns
+      const up = (c.e ? 1 : 0) - (c.q ? 1 : 0);    // A/D tighten or widen the circle, Q/E change height
+      u.orbitR = clamp((u.orbitR || 300) + ((c.d ? 1 : 0) - (c.a ? 1 : 0)) * 140 * dt, 160, 700);
+      if (up || u.holdY === undefined) u.holdY = u.pos.y;
+      u.orbitW = Math.min(d.turn, u.speed / u.orbitR);
+      const low = u.pos.y - ground(u.pos.x, u.pos.z) < 70;
+      fwd(u.yaw + 0.3, low ? 0.3 : up ? up * 0.3 : clamp((u.holdY - u.pos.y) * 0.01, -0.15, 0.15), u.steer);
     } else u.steer.copy(c.aimDir);
     if (c.w) u.throttleT = Math.min(1.2, u.throttleT + dt * 0.5);
     if (c.s) u.throttleT = Math.max(0.55, u.throttleT - dt * 0.5);
@@ -1249,7 +1254,12 @@ function switchUnit(pl) {
   return true;
 }
 function toggleDive(pl) {
-  const u = pl.unit; if (!u || !u.def.sub) return;
+  const u = pl.unit; if (!u || !(u.def.sub || u.def.gunship)) return;
+  if (u.def.gunship) {                 // C swaps the gunship between flying it and working its guns
+    u.diveT = u.diveT > 0.5 ? 0 : 1; u.holdY = u.pos.y;
+    tell(pl, u.diveT ? 'Gunner: the autopilot circles left. Aim with the mouse; A/D tighten or widen the circle, Q/E height.' : 'Pilot: you have the controls. Steer with the mouse.');
+    return;
+  }
   u.diveT = u.diveT > 0.5 ? 0 : 1; tell(pl, u.diveT ? 'Dive! Dive! Dive!' : 'Surfacing.');
 }
 // Extra computer-run escorts, supply vehicles and buildings are paid for from the player's war chest.

@@ -123,7 +123,7 @@ const Online = {
     const mu = m[0] ? this.mirror.get(m[0]) : null;
     if (mu && me.unit !== mu) { me.unit = mu; onControl(mu); }       // a vehicle we were given before its control message arrived
     if (!mu) me.unit = null;
-    if (mu) { const was = mu.diveT; mu.cdGun = m[4]; mu.cdAlt = m[5]; mu.throttleT = m[6]; mu.diveT = m[7]; if (was !== mu.diveT) $('tDive').textContent = mu.diveT ? 'Rise' : 'Dive'; }
+    if (mu) { const was = mu.diveT; mu.cdGun = m[4]; mu.cdAlt = m[5]; mu.throttleT = m[6]; mu.diveT = m[7]; if (was !== mu.diveT) $('tDive').textContent = diveLabel(mu); }
     for (const e of s.ev) this.event(e);
     for (const [id, u] of this.mirror) if (!seen.has(id)) this.drop(u);
     if (state === 'shop' && now - this.lastBuild > 0.5) { this.lastBuild = now; renderShop(); }

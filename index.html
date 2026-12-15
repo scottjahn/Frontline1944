@@ -194,6 +194,7 @@
   #tDown { right:calc(174px + env(safe-area-inset-right)); bottom:calc(72px + env(safe-area-inset-bottom)); width:58px; height:58px; }
   #tUp, #tDown, #tDive { display:none !important; }
   #touch.heli #tUp, #touch.heli #tDown, #touch.sub #tDive { display:flex !important; }
+  #touch.heli.sub #tDive { right:calc(174px + env(safe-area-inset-right)); bottom:calc(142px + env(safe-area-inset-bottom)); }   /* gunship: Up and the pilot/gunner switch both show */
   #touch.noalt #tAlt { display:none; }
   #tShop, #tSwitch, #tMap { top:calc(110px + env(safe-area-inset-top)); width:44px; height:30px; border-radius:15px !important; font-size:10px !important; }
   #tShop { right:calc(6px + env(safe-area-inset-right)); }
@@ -237,7 +238,7 @@
   <div class="hud" id="keys">
     <kbd>Mouse</kbd> aim &nbsp; <kbd>LMB</kbd> fire &nbsp; <kbd>RMB</kbd> zoom on enemy<br>
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive / throttle &nbsp; <kbd>Space</kbd> bombs · torpedo · rockets<br>
-    <kbd>Q</kbd><kbd>E</kbd> helicopter down / up &nbsp; <kbd>C</kbd> submarine dive / surface<br>
+    <kbd>Q</kbd><kbd>E</kbd> helicopter down / up &nbsp; <kbd>C</kbd> submarine dive / surface, gunship pilot / gunner<br>
     <kbd>B</kbd> quartermaster &nbsp; <kbd>M</kbd> campaign map &nbsp; <kbd>Tab</kbd> switch vehicle
   </div>
   <div class="hud" id="banner"></div>
@@ -278,7 +279,7 @@
       <div class="kh">
       <kbd>Mouse</kbd> aim &nbsp;·&nbsp; <kbd>Left click</kbd> fire &nbsp;·&nbsp; <kbd>Right click</kbd> zoom in on the nearest enemy &nbsp;·&nbsp; <kbd>W A S D</kbd> drive (planes: W/S throttle, they fly where you aim)<br>
       <kbd>Space</kbd> secondary weapon &nbsp;·&nbsp; <kbd>B</kbd> quartermaster: escorts, supply and buildings &nbsp;·&nbsp; <kbd>M</kbd> campaign map &nbsp;·&nbsp; <kbd>Tab</kbd> take over another friendly vehicle<br>
-      <kbd>Q</kbd> <kbd>E</kbd> helicopter down / up &nbsp;·&nbsp; <kbd>C</kbd> submarine dive / surface</div>
+      <kbd>Q</kbd> <kbd>E</kbd> helicopter down / up &nbsp;·&nbsp; <kbd>C</kbd> submarine dive / surface, gunship pilot / gunner</div>
       Houses, factories and held points earn war-chest money during a battle. So do merchant ships, supply trucks, cargo planes and every enemy you destroy.<br>
       <a id="resetLink">reset progress</a>
     </div>

@@ -286,15 +286,18 @@ function onControl(u) {
   $('vdomain').textContent = (u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
   $('w2row').style.display = u.def.alt ? 'flex' : 'none'; if (u.def.alt) $('w2n').textContent = u.def.alt.label;
   $('w1n').textContent = u.def.gun ? u.def.gunLabel || (u.def.gun.kind === 'shell' ? 'Main guns' : 'Machine guns') : 'Unarmed';
-  const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!u.def.sub); tc.classList.toggle('noalt', !u.def.alt);
+  const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!(u.def.sub || u.def.gunship)); tc.classList.toggle('noalt', !u.def.alt);
   if (u.def.alt) $('tAlt').textContent = u.def.alt.label.split(' ')[0];
-  $('tDive').textContent = u.diveT > 0.5 ? 'Rise' : 'Dive';
+  $('tDive').textContent = diveLabel(u);
   if (pendingDeploy) { const p = pendingDeploy; pendingDeploy = null; enterBattle(p.id, p.col, p.first, u); }
 }
+// C / the Dive button: a submarine dives or surfaces, a gunship swaps between pilot and gunner
+function diveLabel(u) { return u.def.gunship ? (u.diveT > 0.5 ? 'Pilot' : 'Gunner') : u.diveT > 0.5 ? 'Rise' : 'Dive'; }
 function diveKey() {
-  if (state !== 'playing' || !me.unit || !me.unit.def.sub) return;
+  if (state !== 'playing' || !me.unit || !(me.unit.def.sub || me.unit.def.gunship)) return;
+  if (me.unit.def.gunship && me.unit.diveT > 0.5) { camYaw = me.unit.yaw; camPitch = 0; }   // back to pilot: level the view, which now steers
   if (Online.on) { Online.send({ t: 'dive' }); return; }        // the button label follows the next snapshot
-  toggleDive(me); $('tDive').textContent = me.unit.diveT ? 'Rise' : 'Dive';
+  toggleDive(me); $('tDive').textContent = diveLabel(me.unit);
 }
 // your vehicle is gone: the camera stays on the wreck until you pick another
 function playerDied(u) {
