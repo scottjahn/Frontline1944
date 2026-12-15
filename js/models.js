@@ -157,7 +157,7 @@ function mFighter(team, d) {
   cyl(g, 0.6, 0.9, 6, body, 0, 0, 0);
   cyl(g, 0.15, 0.6, 1.2, team === AXIS ? mat(0xd8b21a) : dark, 0, 0, 3.6);
   cyl(g, 0.9, 0.25, 4.5, body, 0, 0, -5.2);
-  bx(g, 11, 0.18, 2, body, 0, -0.25, 0.4);
+  for (const s of [1, -1]) bx(g, 5.5, 0.18, 2, body, s * 2.75, -0.25, 0.4);       // each half its own piece, so one can be shot off
   bx(g, 1.3, 0.2, 2.02, tm, 5.2, -0.25, 0.4); bx(g, 1.3, 0.2, 2.02, tm, -5.2, -0.25, 0.4);
   bx(g, 4, 0.12, 1.1, body, 0, 0.1, -6.8);
   bx(g, 0.14, 1.6, 1.2, tm, 0, 0.8, -6.9);
@@ -180,7 +180,7 @@ function mBomber(team, d) {
   const nose = part(g, new THREE.SphereGeometry(1.3, 8, 6), d.cargoLook ? body : GLASS, 0, 0, 8);
   nose.scale.z = 1.3;
   cyl(g, 1.5, 0.5, 9, body, 0, 0, -10.5);
-  bx(g, 32, 0.35, 4.5, body, 0, 0, 1.5);
+  for (const s of [1, -1]) bx(g, 16, 0.35, 4.5, body, s * 8, 0, 1.5);
   bx(g, 2.4, 0.37, 4.52, tm, 14.8, 0, 1.5); bx(g, 2.4, 0.37, 4.52, tm, -14.8, 0, 1.5);
   for (const x of d.engines === 2 ? [-6, 6] : [-10, -5, 5, 10]) {
     cyl(g, 0.75, 0.75, 3.4, dark, x, -0.2, 3.6);
@@ -605,39 +605,301 @@ function jetPod(g, r, len, m, x, y, z) {
   cyl(g, r, r * 1.1, len, m, x, y, z); cyl(g, r * 0.75, r * 0.75, 0.2, GLOW, x, y, z - len / 2 - 0.05);
   cyl(g, r * 0.8, r * 0.8, 0.2, mat(0x1c1e20), x, y, z + len / 2 + 0.02);
 }
-// fighter jet. d.twinTail: two canted fins; d.canard: foreplanes, no tailplane; d.stealth: dark, angular, missiles inside
-function mJet(team, d) {
-  const g = new THREE.Group(), tm = teamMat(team), body = jetSkin(team, d), dark = mat(0x26282b);
-  cyl(g, 0.8, 0.95, 9, body, 0, 0, 0);
-  cyl(g, 0.05, 0.8, 3.8, body, 0, 0, 6.4);
-  cyl(g, 0.95, 0.85, 2.6, body, 0, 0, -5.8);
-  const can = part(g, new THREE.SphereGeometry(0.62, 10, 6), GLASS, 0, 0.72, 3.4); can.scale.set(0.95, 0.85, 2.4);
-  for (const s of [1, -1]) bx(g, 0.8, 1.0, 3.4, body, s * 1.15, -0.15, 1.2);      // intakes
-  const twin = d.twinTail || d.stealth;
-  if (twin) for (const s of [1, -1]) { cyl(g, 0.55, 0.55, 0.3, dark, s * 0.5, 0, -7.2); cyl(g, 0.45, 0.45, 0.2, GLOW, s * 0.5, 0, -7.35); }
-  else { cyl(g, 0.7, 0.7, 0.4, dark, 0, 0, -7.25); cyl(g, 0.55, 0.55, 0.2, GLOW, 0, 0, -7.45); }
-  if (d.raptor && team === ALLY) {
-    wings(g, 0.8, 1.8, -4.4, 5.2, -3.6, -4.8, 0.2, body, -0.1, 0);                 // big diamond wing
-    wings(g, 0.8, -5.0, -7.0, 3.2, -6.8, -7.4, 0.14, body, 0, 0);
-  } else if (d.canard || d.stealth && team === AXIS) {
-    wings(g, 0.8, 2.6, -4.2, 5.4, -3.2, -4.6, 0.22, body, -0.1, 0);                 // big delta
-    wings(g, 0.9, 4.6, 3.4, 2.6, 3.6, 3.0, 0.14, body, 0.25, 0);                    // canards
-  } else {
-    wings(g, 0.8, 1.6, -3.0, 5.0, -2.2, -3.4, 0.2, body, -0.1, 0);
-    wings(g, 0.8, -4.8, -6.8, 3.0, -6.2, -7.1, 0.14, body, 0, 0);                   // tailplanes
+// ---------- detailed jets: one builder for every fighter, and for the planes designed in the Hangar ----------
+// The finished model merges its fixed parts into one mesh per material (mergeParts), so the extra detail costs
+// few draw calls. Moving parts live in groups of their own and are animated by animJet: afterburner flames, ailerons,
+// all-moving tailplanes and canards, swing wings, landing gear (down on the runway) and blinking strobes.
+const NOZ = new THREE.MeshPhongMaterial({ color: 0x4c4e52, specular: 0x777777, shininess: 35, flatShading: true });
+const RADOME = mat(0x5f656b), MOUTH = mat(0x0e0f10), WHEEL = mat(0x171717), STRUT = mat(0xc4c8cb), SEAT = mat(0x2c2e30);
+const HELMET = mat(0xe2ded2), VISOR = mat(0x1a1d22), BOMB = mat(0x55603f), POD = mat(0x6a6f62), BAY = mat(0x474d53);
+const CANOPY = [new THREE.MeshPhongMaterial({ color: 0x4d7186, specular: 0xffffff, shininess: 110, transparent: true, opacity: 0.5 }),
+  new THREE.MeshPhongMaterial({ color: 0x8c6c2a, specular: 0xfff0b0, shininess: 110, transparent: true, opacity: 0.62 })];
+const NAVL = [0xff2a1a, 0x22ff55, 0xffffff].map(c => new THREE.MeshBasicMaterial({ color: c }));
+const NAV_GEO = new THREE.SphereGeometry(0.11, 6, 4);
+const FLAME = [0xff8a2a, 0xa8c8ff].map((c, i) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: i ? 0.85 : 0.65,
+  blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+const FLAME_GEO = new THREE.CylinderGeometry(1, 0.05, 1, 10, 1, true); FLAME_GEO.rotateX(Math.PI / 2); FLAME_GEO.translate(0, 0, -0.5);
+
+// merge a group's fixed meshes into one mesh per material
+function mergeParts(g) {
+  const by = new Map();
+  for (const o of g.children) {
+    if (!o.isMesh || Array.isArray(o.material) || o.userData.fx) continue;
+    const k = o.material.uuid; if (!by.has(k)) by.set(k, []); by.get(k).push(o);
   }
-  // long leading-edge root extensions blend the wing into the nose
-  wings(g, 0.75, 4.2, 1.6, 1.4, 1.6, 1.2, 0.18, body, -0.05, 0);
-  if (twin) for (const s of [1, -1]) { const f = fin(g, -3.8, -6.6, 2.6, -5.6, -7.0, body, s * 0.9, 0.5, s * 0.38); }
-  else fin(g, -3.6, -6.9, 3.0, -5.9, -7.1, body, 0, 0.6, 0);
-  // team colour: wingtips and fin tips
-  for (const s of [1, -1]) bx(g, 0.5, 0.24, 1.3, tm, s * 5.0, -0.1, -2.6);
-  if (!d.stealth) for (const s of [1, -1]) for (const x of [2.6, 3.8]) cyl(g, 0.13, 0.13, 2.6, MISSILE, s * x, -0.5, -1.2);
-  if (!d.stealth && d.role === 'bomber') for (const s of [1, -1]) cyl(g, 0.32, 0.32, 2.8, dark, s * 1.6, -0.75, -0.6);
-  for (const s of [1, -1]) decal(g, team, 1.4, s * 3.4, 0.12, -1.8, 'up');
-  decal(g, team, 1.0, 0.86, 0.05, -3.2, 'right'); decal(g, team, 1.0, -0.86, 0.05, -3.2, 'left');
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map(o => { o.updateMatrix(); const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); q.applyMatrix4(o.matrix); return q; });
+    const n = geos.reduce((s, q) => s + q.attributes.position.count, 0);
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2); let i = 0;
+    for (const q of geos) {
+      pos.set(q.attributes.position.array, i * 3); nor.set(q.attributes.normal.array, i * 3);
+      if (q.attributes.uv) uv.set(q.attributes.uv.array, i * 2);
+      i += q.attributes.position.count; q.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    const me = new THREE.Mesh(geo, list[0].material); me.userData = Object.assign({}, list[0].userData); g.add(me);
+    for (const o of list) { g.remove(o); o.geometry.dispose(); }
+  }
+  return g;
+}
+// a body of revolution along z: prof is [radius, z] pairs from the tail forward
+function lathe(g, prof, m, x, y, z, seg) {
+  const geo = new THREE.LatheGeometry(prof.map(p => new THREE.Vector2(p[0], p[1])), seg || 16), T = tileOf(m);
+  if (T) {
+    const uv = geo.attributes.uv, rm = Math.max(...prof.map(p => p[0])), len = prof[prof.length - 1][1] - prof[0][1], ku = Math.max(1, Math.round(6.283 * rm / T));
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ku, uv.getY(i) * len / T);
+  }
+  geo.rotateX(Math.PI / 2);
+  return part(g, geo, m, x, y, z);
+}
+// an air-to-air missile with its fins, a bomb, a rocket pod, the pylon they hang from
+function missile(g, x, y, z, len, r) {
+  const m = MISSILE;
+  cyl(g, r, r, len * 0.78, m, x, y, z - len * 0.11); cyl(g, 0.015, r, len * 0.22, m, x, y, z + len * 0.39);
+  bx(g, r * 4.6, 0.025, len * 0.12, m, x, y, z - len * 0.42); bx(g, 0.025, r * 4.6, len * 0.12, m, x, y, z - len * 0.42);
+  bx(g, r * 3.2, 0.025, len * 0.07, m, x, y, z + len * 0.2); bx(g, 0.025, r * 3.2, len * 0.07, m, x, y, z + len * 0.2);
+}
+function bomb(g, x, y, z, len, r) {
+  cyl(g, r, r * 0.85, len * 0.6, BOMB, x, y, z - len * 0.05); cyl(g, 0.05, r, len * 0.26, BOMB, x, y, z + len * 0.38);
+  cyl(g, r * 0.85, r * 0.35, len * 0.16, BOMB, x, y, z - len * 0.43);
+  bx(g, r * 2.6, 0.03, len * 0.14, BOMB, x, y, z - len * 0.44); bx(g, 0.03, r * 2.6, len * 0.14, BOMB, x, y, z - len * 0.44);
+}
+function rocketPod(g, x, y, z, len, r) {
+  cyl(g, r, r, len, POD, x, y, z); cyl(g, r * 0.8, r * 0.8, 0.05, MOUTH, x, y, z + len / 2 + 0.01);
+  cyl(g, r * 0.9, r * 0.5, len * 0.2, POD, x, y, z - len * 0.6);
+}
+function pylon(g, x, y, z, len, m) { bx(g, 0.1, 0.34, len, m, x, y, z); }
+// bubble canopy with its frames, the pilots' helmets and seat backs showing through the glass
+function canopy(g, zc, L, y, w, h, seats, gold) {
+  const c = part(g, new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), CANOPY[gold ? 1 : 0], 0, y, zc); c.scale.set(w, h, L / 2);
+  const zs = seats === 2 ? [zc + L * 0.2, zc - L * 0.2] : [zc + L * 0.04];
+  for (const z of zs) {
+    part(g, new THREE.SphereGeometry(0.21, 8, 6), HELMET, 0, y + h * 0.52, z);
+    bx(g, 0.3, 0.1, 0.06, VISOR, 0, y + h * 0.5, z + 0.19);
+    bx(g, 0.44, 0.62, 0.12, SEAT, 0, y + h * 0.3, z - 0.3);
+  }
+  const frames = seats === 2 ? [zc + L * 0.36, zc] : [zc + L * 0.36];
+  for (const z of frames) { const f = part(g, new THREE.TorusGeometry(1, 0.045, 4, 14, Math.PI), MOUTH, 0, y, z); f.scale.set(w * 0.99, h * (z === zc ? 1 : 0.82), 1); }
+}
+// an engine nozzle: dark converging petals, a hot core, and an afterburner flame that animJet stretches with the throttle
+function nozzle(g, x, y, z, r, burners) {
+  cyl(g, r, r * 0.84, 1.1, NOZ, x, y, z - 0.55).userData.keep = 1;
+  cyl(g, r * 0.78, r * 0.78, 0.04, MOUTH, x, y, z - 1.12).userData.keep = 1;
+  cyl(g, r * 0.5, r * 0.5, 0.04, GLOW, x, y, z - 1.15).userData.keep = 1;
+  (g.userData.hot = g.userData.hot || []).push([x, y, z - 0.6]);
+  for (const [k, m, len] of [[0.7, FLAME[0], 3.6], [0.42, FLAME[1], 2]]) {
+    const f = new THREE.Mesh(FLAME_GEO, m); f.position.set(x, y, z - 1.16); f.scale.set(r * k, r * k, r * len);
+    f.userData.fx = 1; f.userData.keep = 1; f.userData.len = r * len; g.add(f); burners.push(f);
+  }
+}
+function navLight(g, i, x, y, z) { const n = new THREE.Mesh(NAV_GEO, NAVL[i]); n.position.set(x, y, z); n.userData.fx = 1; g.add(n); return n; }
+// landing gear: wheels on struts under the nose and the wings, folded away once the jet leaves the runway
+function gearSet(g, ud, G, yb, nose, mains, m) {
+  const gr = new THREE.Group();
+  const leg = (x, z, r, w) => {
+    const top = yb, bot = -G + r, len = top - bot;
+    cyl(gr, 0.07, 0.07, len, STRUT, x, (top + bot) / 2, z, 'y');
+    cyl(gr, r, r, w, WHEEL, x, bot, z, 'x'); cyl(gr, r * 0.55, r * 0.55, w + 0.02, STRUT, x, bot, z, 'x');
+    bx(gr, 0.04, len * 0.75, r * 2.6, m, x + (x >= 0 ? 0.22 : -0.22), top - len * 0.4, z);
+  };
+  leg(0, nose, 0.26, 0.18);
+  for (const [x, z] of mains) leg(x, z, 0.36, 0.26);
+  mergeParts(gr); gr.visible = false; g.add(gr); ud.gear = gr;
+}
+// a part fixed to a fin, given in the fin's own coordinates (x up the fin, z along the body), baked into the model
+function onFin(g, f, geo, m, lx, ly, lz) { geo.translate(lx, ly, lz); f.updateMatrix(); geo.applyMatrix4(f.matrix); return part(g, geo, m); }
+// the squadron code (and a coloured flash) painted on both sides of a fin
+const FinMat = {};
+function finMark(code, accent, ink) {
+  const key = code + '|' + accent + '|' + ink; if (FinMat[key]) return FinMat[key];
+  const t = tex('fin_' + key, 128, 128, c => {
+    c.clearRect(0, 0, 128, 128);
+    if (accent !== null) { c.fillStyle = css(accent); c.fillRect(0, 0, 128, 30); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 30, 128, 3); }
+    c.fillStyle = ink; c.font = 'bold ' + (code.length > 4 ? 30 : 40) + 'px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(code, 64, 78);
+  });
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return FinMat[key] = new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+}
+function finDecal(g, f, spec, bl, bt, h, tl, tt) {
+  const k = 0.56, cz = ((bl + bt) / 2) * (1 - k) + ((tl + tt) / 2) * k, m = finMark(spec.code, spec.accent, spec.ink);
+  const chord = ((tl - tt) * 0.6 + (bl - bt) * 0.4) * 0.82, sweep = ((tl + tt) - (bl + bt)) / 2 / h;
+  for (const side of [1, -1]) {
+    const geo = new THREE.PlaneGeometry(chord, h * 0.7);
+    // image right runs toward the nose on both faces, image up runs up the fin, slanted back with the fin's sweep
+    const X = new THREE.Vector3(0, 0, side), Y = new THREE.Vector3(1, 0, 0), N = new THREE.Vector3(0, side, 0);
+    geo.applyMatrix4(new THREE.Matrix4().makeBasis(X, Y, N));
+    geo.applyMatrix4(new THREE.Matrix4().set(1, 0, 0, 0, 0, 1, 0, 0, sweep, 0, 1, 0, 0, 0, 0, 1));
+    onFin(g, f, geo, m, h * k, side * 0.095, cz).userData.decal = true;
+  }
+}
+// half-wing planforms [root x, root leading z, root trailing z, tip x, tip leading z, tip trailing z]
+const JET_WINGS = {
+  swept: { w: [0.8, 1.6, -3.0, 5.2, -2.3, -3.5], stab: [0.8, -4.8, -6.9, 3.1, -6.3, -7.2], lerx: [0.75, 4.2, 1.6, 1.4, 1.6, 1.2] },
+  delta: { w: [0.8, 2.8, -4.6, 5.4, -3.7, -4.8] },
+  canard: { w: [0.8, 2.6, -4.4, 5.4, -3.4, -4.7], can: [0.9, 4.6, 3.4, 2.7, 3.7, 3.05] },
+  diamond: { w: [0.8, 1.8, -4.4, 5.2, -3.4, -4.6], stab: [0.8, -5.0, -7.0, 3.2, -6.7, -7.4], lerx: [0.75, 3.6, 1.6, 1.25, 1.6, 1.3] },
+  swing: { swing: 1, glove: [0.9, 3.6, -1.6, 2.2, -0.6, -2.0], stab: [0.9, -4.9, -7.0, 3.3, -6.6, -7.5] },
+  forward: { w: [0.8, 0.4, -3.4, 5.0, 1.5, 0.3], can: [0.9, 4.6, 3.6, 2.4, 3.9, 3.2], stab: [0.8, -5.0, -6.8, 2.6, -6.4, -7.0] }
+};
+// where along a half wing a station at fraction f of the span sits: x and the leading / trailing edge there
+function wingAt(w, f) { return { x: lerp(w[0], w[3], f), le: lerp(w[1], w[4], f), te: lerp(w[2], w[5], f) }; }
+// an all-moving surface pair (tailplanes or canards): both halves turn together about a line across the body
+function movingPair(g, w, th, m, y) {
+  const zm = (w[1] + w[2]) / 2, p = new THREE.Group(); p.position.set(0, y, zm); g.add(p);
+  wings(p, w[0], w[1], w[2], w[3], w[4], w[5], th, m, 0, -zm); mergeParts(p); return p;
+}
+// spec: wing, tail ('single' | 'twin' | 'vtail' | 'none'), engines (1 | 2), intake ('chin' | 'side' | 'caret'), seats,
+// arms ('aam' | 'amraam' | 'phoenix' | 'bombs' | 'gbombs' | 'rockets' | 'internal'), body (paint material), gold canopy,
+// code / accent / ink for the fin markings
+function buildJet(team, d, spec) {
+  const g = new THREE.Group(), ud = g.userData, tm = teamMat(team), body = spec.body, burners = [], W = JET_WINGS[spec.wing] || JET_WINGS.swept;
+  ud.jet = true; ud.burners = burners; ud.ailerons = []; ud.stabs = []; ud.canards = []; ud.strobes = []; ud.teamMat = tm;
+  const twinEng = spec.engines === 2, wy = -0.15, flat = 0.9;
+  // fuselage and radome
+  lathe(g, [[0, -7.3], [0.74, -7.3], [0.86, -6.5], [0.97, -4.8], [1.02, -2.0], [1.0, 0.5], [0.92, 2.6], [0.78, 4.3], [0.6, 5.8]], body).scale.y = flat;
+  lathe(g, [[0.6, 5.8], [0.5, 6.8], [0.34, 7.7], [0.15, 8.4], [0, 8.7]], spec.stealth ? body : RADOME).scale.y = flat;
+  cyl(g, 0.025, 0.025, 1.3, STRUT, 0, 0, 9.3);                                         // pitot probe
+  const sp = lathe(g, [[0, -6.0], [0.3, -5.6], [0.46, -3.2], [0.46, -0.6], [0.34, 1.2], [0, 1.9]], body, 0, 0.5, 0); sp.scale.set(1.15, 0.75, 1);   // dorsal spine
+  bx(g, 0.06, 0.14, 0.5, MOUTH, 0.74, 0.28, 3.4);                                      // gun port
+  if (twinEng) for (const s of [1, -1]) cyl(g, 0.64, 0.7, 5.8, body, s * 0.62, -0.08, -4.4);
+  // intakes
+  if (spec.intake === 'chin') {
+    bx(g, 1.25, 0.72, 3.6, body, 0, -0.9, 1.3); bx(g, 1.08, 0.56, 0.06, MOUTH, 0, -0.9, 3.12);
+    bx(g, 1.32, 0.08, 0.6, body, 0, -0.52, 2.9);
+  } else for (const s of [1, -1]) {
+    const tilt = spec.intake === 'caret' ? s * 0.3 : 0;
+    bx(g, 0.8, 1.0, 3.6, body, s * 1.12, -0.18, 0.9).rotation.z = tilt;
+    bx(g, 0.66, 0.84, 0.06, MOUTH, s * 1.12, -0.18, 2.71).rotation.z = tilt;
+    if (spec.intake === 'side') bx(g, 0.05, 1.05, 1.0, body, s * 0.7, -0.18, 2.8);   // boundary-layer splitter
+  }
+  // canopy and crew
+  const L = spec.seats === 2 ? 3.0 : 2.0, zc = spec.seats === 2 ? 3.4 : 3.8;
+  canopy(g, zc, L, 0.52, 0.56, 0.62, spec.seats, spec.gold);
+  // wings (with ailerons), the tailplanes and foreplanes
+  let tip;
+  if (W.swing) {
+    const gl = W.glove; wings(g, gl[0], gl[1], gl[2], gl[3], gl[4], gl[5], 0.22, body, wy, 0);
+    ud.swing = [];
+    for (const s of [1, -1]) {
+      const p = new THREE.Group(); p.position.set(s * 2.0, wy, -0.9); p.rotation.y = s * 0.45; p.userData.s = s; g.add(p);
+      surf(p, [[0, 0.7], [s * 6.2, -0.3], [s * 6.2, -1.2], [0, -1.0]], 0.18, body);
+      bx(p, 0.45, 0.22, 0.9, tm, s * 6.0, 0, -0.75);
+      if (spec.wingMark !== false) decal(p, team, 1.2, s * 3.4, 0.1, -0.4, 'up');
+      mergeParts(p); navLight(p, s > 0 ? 0 : 1, s * 6.25, 0, -0.75);
+      ud.swing.push(p);
+    }
+  } else {
+    const w = W.w; wings(g, w[0], w[1], w[2], w[3], w[4], w[5], 0.2, body, wy, 0); tip = w;
+    for (const s of [1, -1]) {
+      const a = wingAt(w, 0.55), b = wingAt(w, 0.9), ang = Math.atan2(b.te - a.te, b.x - a.x), len = (b.x - a.x) / Math.cos(ang);
+      const h = new THREE.Group(); h.position.set(s * (a.x + b.x) / 2, wy, (a.te + b.te) / 2); h.rotation.y = -s * ang; g.add(h);
+      const p = new THREE.Group(); p.userData.s = s; h.add(p); bx(p, len, 0.12, 0.55, body, 0, 0, -0.27); ud.ailerons.push(p);
+      const t = wingAt(w, 1);
+      bx(g, 0.42, 0.24, Math.max(0.8, (t.le - t.te) * 0.9), tm, s * (t.x - 0.18), wy, (t.le + t.te) / 2);
+      navLight(g, s > 0 ? 0 : 1, s * (t.x + 0.06), wy, (t.le + t.te) / 2 - 0.1);
+      decal(g, team, 1.3, s * lerp(w[0], w[3], 0.55), wy + 0.12, lerp((w[1] + w[2]) / 2, (w[4] + w[5]) / 2, 0.55), 'up');
+    }
+  }
+  if (W.lerx) { const x = W.lerx; wings(g, x[0], x[1], x[2], x[3], x[4], x[5], 0.16, body, wy + 0.08, 0); }
+  if (W.stab && spec.tail !== 'none') ud.stabs.push(movingPair(g, W.stab, 0.14, body, 0));
+  if (W.can) ud.canards.push(movingPair(g, W.can, 0.13, body, 0.22));
+  // fins: team-coloured caps, squadron markings, a white light on top
+  const FINS = { single: [[0, 0.55, 0, -3.4, -6.9, 3.1, -5.9, -7.2]], twin: [[0.9, 0.4, 0.38, -3.8, -6.6, 2.7, -5.6, -7.1], [-0.9, 0.4, -0.38, -3.8, -6.6, 2.7, -5.6, -7.1]],
+    vtail: [[0.7, 0.35, 0.72, -4.0, -6.8, 2.6, -6.0, -7.3], [-0.7, 0.35, -0.72, -4.0, -6.8, 2.6, -6.0, -7.3]] }[spec.tail] || [];
+  FINS.forEach(([x, y, cant, bl, bt, h, tl, tt], i) => {
+    const f = fin(g, bl, bt, h, tl, tt, body, x, y, cant);
+    onFin(g, f, new THREE.BoxGeometry(0.26, 0.2, tl - tt + 0.06), tm, h - 0.1, 0, (tl + tt) / 2);
+    finDecal(g, f, spec, bl, bt, h, tl, tt);
+    if (i === 0) { const v = new THREE.Vector3(h - 0.05, 0, tt - 0.05); f.updateMatrix(); v.applyMatrix4(f.matrix); navLight(g, 2, v.x, v.y, v.z); }
+  });
+  if (spec.tail === 'twin') for (const s of [1, -1]) bx(g, 0.05, 0.55, 1.7, body, s * 0.72, -0.98, -5.4);   // ventral strakes
+  // engines
+  for (const x of twinEng ? [0.62, -0.62] : [0]) nozzle(g, x, twinEng ? -0.08 : 0, -7.3, twinEng ? 0.6 : 0.68, burners);
+  // weapons: wingtip rails, wing pylons, belly stations; stealth jets carry theirs inside, behind bay doors
+  const arms = spec.arms;
+  if (arms === 'internal') { bx(g, 1.3, 0.04, 4.2, BAY, 0, -0.93, -0.6); for (const s of [1, -1]) bx(g, 0.04, 0.05, 4.2, MOUTH, s * 0.66, -0.94, -0.6); }
+  else {
+    if (tip) for (const s of [1, -1]) { const t = wingAt(tip, 1); missile(g, s * (t.x + 0.14), wy, (t.le + t.te) / 2 + 0.3, 2.3, 0.095); }
+    const stations = tip ? [0.42, 0.7].map(f => wingAt(tip, f)) : [];
+    stations.forEach((st, i) => {
+      for (const s of [1, -1]) {
+        const x = s * st.x, z = (st.le + st.te) / 2 + 0.25, y = wy - 0.62;
+        pylon(g, x, wy - 0.27, z, Math.max(0.9, (st.le - st.te) * 0.6), body);
+        if (arms === 'aam') missile(g, x, y, z, 2.8, 0.12);
+        else if (arms === 'amraam') missile(g, x, y, z, 3.3, 0.14);
+        else if (arms === 'phoenix') { if (!i) missile(g, x, y - 0.06, z, 3.7, 0.2); else missile(g, x, y, z, 2.6, 0.1); }
+        else if (arms === 'bombs') bomb(g, x, y - 0.06, z, 2.5, 0.27);
+        else if (arms === 'gbombs') { if (!i) bomb(g, x, y - 0.12, z, 3.3, 0.36); else missile(g, x, y, z, 2.6, 0.1); }
+        else if (arms === 'rockets') rocketPod(g, x, y - 0.04, z, 2.1, 0.32);
+      }
+    });
+    if (W.swing || arms === 'amraam' || arms === 'phoenix')                         // belly stations
+      for (const s of [1, -1]) for (const z of W.swing ? [1.2, -2.6] : [-1.2]) missile(g, s * 0.55, -1.08, z, arms === 'phoenix' ? 3.5 : 3.1, arms === 'phoenix' ? 0.19 : 0.13);
+    if (arms === 'gbombs') { cyl(g, 0.17, 0.17, 2.0, POD, -0.95, -0.85, 1.0); part(g, new THREE.SphereGeometry(0.17, 8, 6), VISOR, -0.95, -0.85, 2.0); }   // targeting pod
+  }
+  // markings and lights
+  const sideX = twinEng ? 1.3 : 1.0;
+  decal(g, team, 0.9, sideX, 0.05, -3.6, 'right'); decal(g, team, 0.9, -sideX, 0.05, -3.6, 'left');
+  ud.strobes.push(navLight(g, 0, 0, 0.95, -2.6), navLight(g, 0, 0, -0.95, -1.6));
+  gearSet(g, ud, (d.gear || 1.5) / (d.big || 1), -0.55, 5.2, twinEng || W.swing ? [[1.3, -1.7], [-1.3, -1.7]] : [[1.15, -1.5], [-1.15, -1.5]], body);
+  splitAir(g, 1.45, -5.3, 1.5);
+  mergeParts(g);
   if (d.big) g.scale.setScalar(d.big);
-  g.userData.teamMat = tm; return g;
+  return g;
+}
+// fin codes for the built-in jets: unit letters and a serial for the Americans, a five-digit number in red for China
+const JET_CODES = { spitfire: 'WW', mustang: 'NK', p38: 'HL', f14: 'AJ', f15: 'SJ', f22: 'FF', ju88: 'JH' };
+function jetCode(d, team) {
+  let h = 7; for (const ch of d.id) h = h * 31 + ch.charCodeAt(0) | 0; h = Math.abs(h);
+  return team === ALLY ? (JET_CODES[d.id] || 'AF') + ' ' + (100 + h % 800) : String(10000 + h % 89999);
+}
+// fighter jet. d.twinTail: two canted fins; d.canard: foreplanes, no tailplane; d.stealth: dark, angular, missiles inside;
+// d.raptor: the F-22's diamond wing. Single-tail jets get the F-16's chin intake.
+function mJet(team, d) {
+  const stealth = !!d.stealth, raptor = d.raptor && team === ALLY, twin = !!(d.twinTail || stealth);
+  return buildJet(team, d, {
+    wing: d.canard || stealth && team === AXIS ? 'canard' : stealth ? 'diamond' : 'swept',
+    tail: twin ? 'twin' : 'single', engines: stealth && !raptor && team === ALLY ? 1 : twin ? 2 : 1,
+    intake: stealth ? 'caret' : twin ? 'side' : 'chin', seats: d.crew >= 2 ? 2 : 1, stealth, gold: stealth,
+    arms: stealth ? 'internal' : d.role === 'bomber' ? 'bombs' : 'aam', body: jetSkin(team, d),
+    code: jetCode(d, team), accent: null, ink: team === ALLY ? (stealth ? 'rgba(20,22,24,.55)' : 'rgba(30,34,38,.8)') : '#c81e1e'
+  });
+}
+// paint schemes and accent colours offered in the Hangar
+const JET_PAINT = {
+  grey: () => skin('metal', 0x8e979f, 0, 0, 8), dark: () => skin('metal', 0x5d646b, 0, 0, 8), navy: () => skin('metal', 0x5b6e82, 0, 0, 8),
+  black: () => skin('metal', 0x2a2d31, 0, 0, 8), desert: () => skin('camo', 0xc4ab7c, 0x9b7d50, 0xd9c69e, 8), jungle: () => skin('camo', 0x5d6b45, 0x45523a, 0x2f3a26, 8),
+  arctic: () => skin('splinter', 0xe4e8ec, 0xb4bcc4, 0x8c96a0, 8), tiger: () => skin('splinter', 0xd8892a, 0x26221e, 0xe9a948, 8),
+  aggressor: () => skin('splinter', 0x86a4c2, 0x3f5f88, 0xc8d2dc, 8), red: () => skin('splinter', 0xb03a2e, 0x6e2620, 0xd8d0c0, 8)
+};
+const DARK_PAINT = { dark: 1, black: 1, jungle: 1, red: 1, navy: 1 };
+// a jet designed in the Hangar (d.cj is the design; see customjets.js)
+function mCustomJet(team, d) {
+  const j = d.cj, paint = JET_PAINT[j.paint] ? j.paint : 'grey', st = !!j.stealth;
+  return buildJet(team, d, {
+    wing: j.wing, tail: j.tail, engines: j.engines, intake: st && j.intake === 'side' ? 'caret' : j.intake, seats: j.seats, stealth: st, gold: st,
+    arms: st ? 'internal' : j.arms, body: JET_PAINT[paint](), code: (j.code || 'CJ 01').slice(0, 6), accent: j.accentHex, ink: DARK_PAINT[paint] ? '#ececec' : '#22262a'
+  });
+}
+// all the moving parts of a jet, every frame. u needs speed, roll, pitch, takeoff and id.
+function animJet(u, v, ud, d, dt, t) {
+  if (!ud.jet) return;
+  const k = Math.max(0, Math.min(1.25, u.speed / (d.speed || 1)));
+  for (const f of ud.burners) { f.visible = k > 0.15; f.scale.z = f.userData.len * (0.25 + k * k * 0.85) * (0.86 + Math.random() * 0.28); }
+  const roll = Math.max(-1, Math.min(1, u.roll || 0));
+  for (const a of ud.ailerons) a.rotation.x = a.userData.s * roll * 0.45;
+  if (ud.stabs.length || ud.canards.length) {
+    const pr = dt > 0 && v.lp !== undefined ? Math.max(-1, Math.min(1, (u.pitch - v.lp) / dt)) : 0; v.lp = u.pitch;
+    v.pr = (v.pr || 0) + (pr - (v.pr || 0)) * Math.min(1, dt * 6);
+    for (const s of ud.stabs) s.rotation.x = v.pr * 0.5 - roll * 0.05;
+    for (const s of ud.canards) s.rotation.x = -v.pr * 0.5;
+  }
+  if (ud.swing) { const sw = 0.3 + 0.75 * Math.max(0, Math.min(1, (k - 0.55) / 0.45)); for (const w of ud.swing) w.rotation.y += (w.userData.s * sw - w.rotation.y) * Math.min(1, dt * 1.5); }
+  if (ud.gear) ud.gear.visible = !!u.takeoff;
+  const on = (t + (u.id || 0) * 0.37) % 1.3 < 0.09; for (const s of ud.strobes) s.visible = on;
 }
 // stealth flying wing (B-2 / H-20)
 function mFlyingWing(team, d) {
@@ -876,27 +1138,43 @@ function mF117(team, d) {
   if (d.big) g.scale.setScalar(d.big);
   g.userData.teamMat = tm; return g;
 }
-// F-14 Tomcat / J-15: wide flat body, engines set far apart, twin fins, long swept wings
+// F-14 Tomcat / J-15: wide flat body, engines set far apart, twin fins, swing wings that sweep back as it speeds up
 function mF14(team, d) {
-  const g = new THREE.Group(), tm = teamMat(team), body = jetSkin(team, d), dark = mat(0x26282b);
-  cyl(g, 0.75, 0.85, 6, body, 0, 0.2, 3);
-  cyl(g, 0.05, 0.75, 3.4, body, 0, 0.2, 7.7);
-  const can = part(g, new THREE.SphereGeometry(0.6, 10, 6), GLASS, 0, 0.9, 4.6); can.scale.set(0.95, 0.85, 2.6);
+  const g = new THREE.Group(), ud = g.userData, tm = teamMat(team), body = jetSkin(team, d), burners = [];
+  ud.jet = true; ud.burners = burners; ud.ailerons = []; ud.stabs = []; ud.canards = []; ud.strobes = []; ud.teamMat = tm; ud.swing = [];
+  lathe(g, [[0.86, -0.4], [0.84, 2.4], [0.72, 4.6], [0.54, 6.2]], body, 0, 0.2, 0).scale.y = 0.9;
+  lathe(g, [[0.54, 6.2], [0.42, 7.3], [0.24, 8.4], [0, 9.1]], RADOME, 0, 0.2, 0).scale.y = 0.9;
+  cyl(g, 0.025, 0.025, 1.2, STRUT, 0, 0.2, 9.6);
+  canopy(g, 4.1, 3.2, 0.68, 0.56, 0.62, 2, false);
   bx(g, 4.2, 0.7, 7, body, 0, 0, -2.4);                                            // flat 'pancake' between the engines
+  const sp = lathe(g, [[0, -5.6], [0.3, -5.0], [0.5, -2.6], [0.5, 0.4], [0.3, 2.0], [0, 2.6]], body, 0, 0.3, 0); sp.scale.set(1.1, 0.5, 1);
   for (const s of [1, -1]) {
     cyl(g, 0.85, 0.9, 9, body, s * 1.75, -0.15, -2.6);
-    cyl(g, 0.7, 0.7, 0.4, dark, s * 1.75, -0.15, -7.2); cyl(g, 0.55, 0.55, 0.2, GLOW, s * 1.75, -0.15, -7.4);
-    bx(g, 0.9, 1.0, 1.6, dark, s * 1.75, -0.15, 1.8);                              // intakes
+    bx(g, 0.95, 1.05, 2.0, body, s * 1.75, -0.15, 2.0); bx(g, 0.8, 0.88, 0.06, MOUTH, s * 1.75, -0.15, 3.02);   // intakes
+    nozzle(g, s * 1.75, -0.15, -7.1, 0.7, burners);
+    const f = fin(g, -3.8, -6.6, 2.8, -5.8, -7.2, body, s * 1.75, 0.6, s * 0.12);
+    finDecal(g, f, { code: jetCode(d, team), accent: null, ink: team === ALLY ? 'rgba(30,34,38,.8)' : '#c81e1e' }, -3.8, -6.6, 2.8, -5.8, -7.2);
+    bx(g, 0.22, 0.4, 1.0, tm, s * 2.05, 3.25, -6.4);
+    bx(g, 0.05, 0.6, 1.8, body, s * 1.75, -1.0, -5.2);                             // ventral fins
   }
-  wings(g, 2.0, 1.6, -1.4, 7.6, -4.4, -5.6, 0.18, body, 0.05, 0);                   // half-swept wings
-  wings(g, 2.0, -5.0, -7.2, 4.4, -6.8, -7.6, 0.14, body, 0, 0);
-  for (const s of [1, -1]) { fin(g, -3.8, -6.6, 2.8, -5.8, -7.2, body, s * 1.75, 0.6, s * 0.12); bx(g, 0.22, 0.4, 1.0, tm, s * 2.05, 3.25, -6.4); }
-  for (const s of [1, -1]) bx(g, 0.5, 0.24, 1.0, tm, s * 7.4, 0.05, -4.9);
-  for (const z of [0.6, -3.0]) for (const x of [-0.8, 0.8]) cyl(g, 0.2, 0.2, 3.2, MISSILE, x, -0.55, z);   // Phoenixes under the belly
-  for (const s of [1, -1]) decal(g, team, 1.3, s * 4.6, 0.15, -3.4, 'up');
+  wings(g, 2.0, 2.8, -1.4, 3.0, -0.4, -1.8, 0.22, body, 0.05, 0);                     // fixed wing gloves
+  for (const s of [1, -1]) {
+    const p = new THREE.Group(); p.position.set(s * 2.9, 0.05, -1.1); p.rotation.y = s * 0.45; p.userData.s = s; g.add(p);
+    surf(p, [[0, 0.55], [s * 6.0, -0.55], [s * 6.0, -1.5], [0, -1.25]], 0.18, body);
+    bx(p, 0.5, 0.24, 1.0, tm, s * 5.8, 0, -1.0); decal(p, team, 1.3, s * 2.6, 0.1, -0.5, 'up');
+    mergeParts(p); navLight(p, s > 0 ? 0 : 1, s * 6.05, 0, -1.0); ud.swing.push(p);
+  }
+  ud.stabs.push(movingPair(g, [2.0, -5.0, -7.2, 4.4, -6.8, -7.6], 0.14, body, 0));
+  for (const s of [1, -1]) { pylon(g, s * 2.4, -0.3, 0.6, 1.4, body); missile(g, s * 2.4, -0.62, 0.6, 2.4, 0.1); }
+  for (const z of [0.6, -3.0]) for (const x of [-0.8, 0.8]) missile(g, x, -0.62, z, 3.3, 0.2);   // Phoenixes under the belly
   decal(g, team, 1.0, 2.65, 0, -3.4, 'right'); decal(g, team, 1.0, -2.65, 0, -3.4, 'left');
+  ud.strobes.push(navLight(g, 0, 0, 0.72, -4.4), navLight(g, 0, 0, -0.42, -1.0));
+  navLight(g, 2, 0, 0.1, -6.2);
+  gearSet(g, ud, (d.gear || 1.5) / (d.big || 1), -0.4, 6.2, [[2.2, -1.8], [-2.2, -1.8]], body);
+  splitAir(g, 2.7, -5.3, 2.6);
+  mergeParts(g);
   if (d.big) g.scale.setScalar(d.big);
-  g.userData.teamMat = tm; return g;
+  return g;
 }
 // MQ-9 Reaper / Wing Loong: slim body with a bulbous nose, long thin wings, V-tail, pusher propeller
 function mDrone(team, d) {
@@ -941,10 +1219,43 @@ function mLauncher(team, d) {
   g.add(t); g.userData.turrets = [t];
   g.userData.teamMat = tm; return g;
 }
+// ---------- airframes that come apart: the parts of each wing go in a group of their own (userData.wingG[1] / [-1],
+// +x is the left wing) and the tail in another (userData.tailG), so damage can tear them off (see damageView in game.js).
+function wingGroup(g, s) {
+  const ud = g.userData; ud.wingG = ud.wingG || {};
+  if (!ud.wingG[s]) { const w = new THREE.Group(); w.userData.s = s; w.userData.part = 'wing'; g.add(w); ud.wingG[s] = w; }
+  return ud.wingG[s];
+}
+function tailGroup(g) { const ud = g.userData; if (!ud.tailG) { ud.tailG = new THREE.Group(); ud.tailG.userData.part = 'tail'; g.add(ud.tailG); } return ud.tailG; }
+// sort a finished airframe's parts by where they sit: aft of zTail (and within xTail of the centre line) is the tail,
+// further out than xMin is a wing. Parts marked keep (engine nozzles) stay on the fuselage.
+function splitAir(g, xMin, zTail, xTail) {
+  const ud = g.userData, c = new THREE.Vector3();
+  for (const o of g.children.slice()) {
+    if (o.userData.part || o.userData.keep || o === ud.gear) continue;
+    if (o.isMesh) { o.updateMatrix(); if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); o.geometry.boundingBox.getCenter(c).applyMatrix4(o.matrix); }
+    else c.copy(o.position);
+    let to = null;
+    if (c.z < zTail && Math.abs(c.x) < xTail) to = tailGroup(g);
+    else if (Math.abs(c.x) > xMin) to = wingGroup(g, c.x > 0 ? 1 : -1);
+    if (to) { g.remove(o); to.add(o); }
+  }
+  for (const k of [1, -1]) if (ud.wingG && ud.wingG[k]) mergeParts(ud.wingG[k]);
+  if (ud.tailG) mergeParts(ud.tailG);
+  return g;
+}
+// [xMin, zTail, xTail] for the aircraft that are not split as they are built (jets split themselves)
+const AIR_SPLIT = { fighter: [1.2, -5.2, 3.2], bomber: [1.8, -9.5, 7], b52: [2.6, -20, 10], a10: [2.5, -7, 5], jetbomber: [2.0, -12, 8], jetliner: [2.6, -11.5, 7], drone: [1.0, -4.6, 3] };
 function buildModel(d, team) {
+  const g = buildBase(d, team), sp = AIR_SPLIT[d.model];
+  if (sp && !g.userData.wingG) splitAir(g, sp[0], sp[1], sp[2]);
+  return g;
+}
+function buildBase(d, team) {
   switch (d.model) {
     case 'f117': return mF117(team, d);
     case 'f14': return mF14(team, d);
+    case 'cjet': return mCustomJet(team, d);
     case 'drone': return mDrone(team, d);
     case 'launcher': return mLauncher(team, d);
     case 'carrier': return mCarrier(team, d);

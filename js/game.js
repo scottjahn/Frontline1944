@@ -124,6 +124,8 @@ function syncUnit(u, v, dt) {
   const ts = m.userData.turrets;
   if (ts) { const want = u.aimYaw - u.yaw; for (const t of ts) t.rotation.y += angDiff(want, t.rotation.y) * Math.min(1, dt * 5); }
   if (m.userData.rotor) m.userData.rotor.rotation.y += dt * 24;
+  if (m.userData.jet) animJet(u, v, m.userData, d, dt, time);
+  if (dt > 0) damageView(u, v, dt);
   const sl = m.userData.soldiers;
   if (sl) {
     const alive = Math.ceil(u.hp / u.maxHp * sl.length), mv = Math.abs(u.speed) > 1;
@@ -161,7 +163,7 @@ function wreckUnit(u) {
   const m = v.mesh, d = u.def; let i = 0;
   m.traverse(o => {
     if (!o.isMesh) return;
-    if (o.userData.person || o.userData.chute || o.userData.decal || o.material === PROP) { o.visible = false; return; }
+    if (o.userData.person || o.userData.chute || o.userData.decal || o.userData.fx || o.material === PROP) { o.visible = false; return; }
     o.material = WRECK_MAT[(i++) % 3];
   });
   const w = { id: u.id, mesh: m, def: d, t: 0, k: 0, smokeFor: rnd(25, 45), smokeT: 0, vel: u.vel.clone(), state: 'burn', spin: rnd(-2.5, 2.5), yaw: u.yaw, pitch: u.pitch, roll: u.roll, tRoll: rnd(0.25, 0.6) * (Math.random() < 0.5 ? -1 : 1), baseY: u.pos.y };
@@ -169,10 +171,140 @@ function wreckUnit(u) {
   else if (d.domain === 'sea') w.state = 'sink';
   else if (d.domain === 'bld') { m.scale.y = 0.28; m.rotation.z = rnd(-0.06, 0.06); }
   else if (m.userData.soldiers) for (const s of m.userData.soldiers) { s.visible = true; s.rotation.x = Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1); s.rotation.y = rnd(0, 6); s.position.y = 0.3; }
-  else { m.rotation.z = rnd(-0.18, 0.18); if (m.userData.turrets) m.userData.turrets[0].rotation.set(rnd(-0.15, 0.1), rnd(0, 6), rnd(-0.2, 0.2)); }
+  else { m.rotation.z = rnd(-0.18, 0.18); const t = m.userData.turrets && m.userData.turrets[0]; if (t && t.parent === m) t.rotation.set(rnd(-0.15, 0.1), rnd(0, 6), rnd(-0.2, 0.2)); }
   if (u.chute > 0) w.state = 'fall';
+  breakUp(u, v, m);
   wrecks.push(w); wreckById.set(u.id, w);
   if (wrecks.length > 240) { const o = wrecks.shift(); scene.remove(o.mesh); wreckById.delete(o.id); }
+}
+// ---- battle damage, drawn from each unit's health alone (so it shows the same online): sparks and bits where hits
+// land, burning engines, aircraft that lose an aileron and then a whole wing, and on destruction airframes that break
+// apart and tanks that blow their turrets off. None of it changes the rules: a one-winged jet still flies until it dies.
+const debris = [], DEBRIS_GEO = new THREE.BoxGeometry(1, 1, 1), DV = new THREE.Vector3(), DK = new THREE.Vector3();
+function inModel(o, m) { for (let p = o; p; p = p.parent) if (p === m) return true; return false; }
+function looseVel(u, out) { return u.vel && u.vel.lengthSq() > 1 ? out.copy(u.vel) : fwd(u.yaw || 0, u.pitch || 0, out).multiplyScalar(u.speed || 0); }
+// a unit's own x axis in the world (+x is an aircraft's left wing)
+function sideDir(u, out) { return out.set(Math.cos(u.yaw || 0), 0, -Math.sin(u.yaw || 0)); }
+// tear a part off a model: it keeps where it was in the world and tumbles away on its own, burning for `burn` seconds
+function detachPart(o, u, kick, burn) {
+  if (!o || !o.parent) return null;
+  o.parent.updateMatrixWorld(true); scene.attach(o);
+  o.traverse(c => { if (c.userData.fx && c.material !== NAVL[0] && c.material !== NAVL[1] && c.material !== NAVL[2]) c.visible = false; });
+  const b = { o, vel: looseVel(u, new THREE.Vector3()).add(kick), spin: new THREE.Vector3(rnd(-2.5, 2.5), rnd(-2, 2), rnd(-5, 5)), t: 0, fxT: 0, burn: burn || 0, state: 'fall' };
+  debris.push(b); while (debris.length > 110) dropDebris(debris[0]);
+  return b;
+}
+function dropDebris(b) { scene.remove(b.o); const i = debris.indexOf(b); if (i >= 0) debris.splice(i, 1); }
+// small charred chunks thrown out from pos
+function chunks(pos, n, size, vel, spread) {
+  if (pos.distanceToSquared(camera.position) > 1200 * 1200) return;
+  for (let i = 0; i < n; i++) {
+    const me = new THREE.Mesh(DEBRIS_GEO, WRECK_MAT[i % 3]); me.position.copy(pos);
+    me.scale.set(rnd(0.4, 1.2) * size, rnd(0.15, 0.5) * size, rnd(0.4, 1.4) * size); me.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); scene.add(me);
+    debris.push({ o: me, small: 1, vel: new THREE.Vector3(rnd(-1, 1), rnd(0.2, 1.2), rnd(-1, 1)).multiplyScalar(spread).add(vel),
+      spin: new THREE.Vector3(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), t: 0, fxT: 0, burn: Math.random() < 0.35 ? rnd(0.8, 2.5) : 0, state: 'fall' });
+  }
+  while (debris.length > 110) dropDebris(debris[0]);
+}
+function updateDebris(dt) {
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const b = debris[i], o = b.o; b.t += dt;
+    if (b.state === 'fall') {
+      b.vel.y -= 32 * dt; b.vel.multiplyScalar(1 - (b.small ? 0.5 : 0.3) * dt);
+      o.position.addScaledVector(b.vel, dt);
+      o.rotation.x += b.spin.x * dt; o.rotation.y += b.spin.y * dt; o.rotation.z += b.spin.z * dt;
+      if (b.burn > b.t) {
+        b.fxT -= dt;
+        if (b.fxT <= 0) { b.fxT = b.small ? 0.12 : 0.06; const k = b.small ? 0.5 : 1; fxSpawn(o.position, 0x1c1c1c, 0.8 * k, 4 * k, 1.4, 2, 0.55); if (Math.random() < 0.6) fxSpawn(o.position, 0xff7a20, 0.6 * k, 2.2 * k, 0.25); }
+      }
+      const th = terrainH(o.position.x, o.position.z);
+      if (o.position.y <= Math.max(th, World.water) + 0.3) {
+        b.t = 0;
+        if (th >= World.water) {
+          o.position.y = th + 0.3; b.state = 'rest'; o.rotation.x *= 0.2; o.rotation.z *= 0.2;
+          if (b.small) fxSpawn(o.position, 0x8a7a60, 0.5, 2.5, 0.6, 1, 0.5); else boomFx(o.position, 5);
+        } else { TC.set(o.position.x, World.water, o.position.z); fxSpawn(TC, 0xffffff, 0.4, b.small ? 2 : 6, 0.6, 6, 0.7); b.state = 'sink'; }
+      }
+    } else if (b.state === 'sink') { o.position.y -= dt * 2.5; if (b.t > 4) dropDebris(b); }
+    else if (b.t > (b.small ? 14 : 40)) dropDebris(b);
+  }
+}
+// what the damage looks like on a unit still in the fight, each frame
+function damageView(u, v, dt) {
+  const m = v.mesh, d = u.def, ud = m.userData, f = u.hp / u.maxHp, near = m.position.distanceToSquared(camera.position) < 1500 * 1500;
+  if (v.hp0 === undefined) v.hp0 = u.hp;
+  const lost = v.hp0 - u.hp; v.hp0 = u.hp;
+  // patched up again (repairs): put a fresh model back together
+  if ((v.chip || v.wingOff) && f > 0.85) {
+    scene.remove(m); v.mesh = buildModel(d, d.team !== undefined ? d.team : KIT[u.team]); scene.add(v.mesh);
+    if (v.mesh.userData.teamMat) v.mesh.userData.teamMat.color.setHex(TEAM_COL[u.team]);
+    v.chip = v.wingOff = 0; return;
+  }
+  if (lost > 0.5 && near) {                                  // a hit: a spark where it landed, and bits off a heavy one
+    const r = (d.domain === 'sea' ? (d.len || 20) * 0.35 : d.radius || 4) * 0.6;
+    DV.set(u.pos.x + rnd(-r, r), u.pos.y + (d.centerY || 0) + rnd(-r * 0.2, r * 0.4), u.pos.z + rnd(-r, r));
+    fxSpawn(DV, 0xfff0b0, 0.3, 1.4 + Math.min(8, lost / u.maxHp * 30), 0.12);
+    if (lost > u.maxHp * 0.06) { fxSpawn(DV, 0xff8a30, 0.5, 3, 0.3); chunks(DV, 2 + (Math.random() * 3 | 0), d.domain === 'sea' ? 1 : 0.45, looseVel(u, DK), 9); }
+  }
+  // aircraft come apart in stages: an aileron at 60%, a whole wing at 30%
+  if (d.domain === 'air' && ud.wingG) {
+    const s = u.id % 2 ? 1 : -1, wg = ud.wingG[s];
+    if (f < 0.6 && !v.chip && wg) {
+      v.chip = 1;
+      const a = ud.ailerons && ud.ailerons.find(p => inModel(p, wg));
+      if (a) { detachPart(a.parent, u, sideDir(u, DK).multiplyScalar(s * 6).setY(3), 0); ud.ailerons = ud.ailerons.filter(p => p !== a); }
+      m.updateMatrixWorld(true); DV.set(s * 3, 0, -1).applyMatrix4(m.matrixWorld);
+      fxSpawn(DV, 0xff8a30, 0.6, 3, 0.3); chunks(DV, 4, 0.4, looseVel(u, DK), 8);
+    }
+    if (f < 0.3 && !v.wingOff && wg) {
+      v.wingOff = s;
+      m.updateMatrixWorld(true); DV.set(s * 1.5, 0, 0).applyMatrix4(m.matrixWorld);
+      fxSpawn(DV, 0xffd060, 1, 6, 0.35); fxSpawn(DV, 0xff6a10, 1, 5, 0.6); playSfx('shell', DV);
+      detachPart(wg, u, sideDir(u, DK).multiplyScalar(s * 10).setY(5), 8);
+      delete ud.wingG[s];
+      if (ud.ailerons) ud.ailerons = ud.ailerons.filter(p => inModel(p, m));
+      if (ud.swing) ud.swing = ud.swing.filter(p => inModel(p, m));
+      chunks(DV, 6, 0.5, looseVel(u, DK), 10);
+    }
+  }
+  if (v.wingOff) {                                           // dragged down toward the missing wing, shaking
+    m.rotation.z += -v.wingOff * 0.4 + Math.sin(time * 23 + u.id) * 0.04;
+    m.rotation.x += Math.sin(time * 17 + u.id) * 0.02;
+  }
+  // fires: an engine (or the torn wing root) on aircraft, a spot or two on deck for ships and vehicles
+  if (f < 0.45 && near && d.domain !== 'bld') {
+    v.fireT = (v.fireT || 0) - dt;
+    if (v.fireT <= 0) {
+      const air = d.domain === 'air', big = d.domain === 'sea';
+      v.fireT = air ? 0.05 : 0.12;
+      if (!v.spots) {
+        const L = (d.len || 6) * 0.35, B = (d.beam || 3) * 0.3, y = (d.centerY || 1) + (big ? 2 : 0.8);
+        v.spots = big ? [[rnd(-B, B), y, rnd(-L, L)], [rnd(-B, B), y, rnd(-L, L)]] : [[0, y, rnd(-1, 0)]];
+      }
+      let p;
+      if (air && v.wingOff) p = [v.wingOff * 1.3, 0, -0.5];
+      else if (air) p = ud.hot ? ud.hot[(Math.random() * ud.hot.length) | 0] : [0, 0, -1];
+      else p = v.spots[(Math.random() * (f < 0.25 ? v.spots.length : 1)) | 0];
+      m.updateMatrixWorld(); DV.set(p[0], p[1], p[2]).applyMatrix4(m.matrixWorld);
+      const k = big ? 2.2 : air ? 1 : 1.3;
+      fxSpawn(DV, Math.random() < 0.5 ? 0xff7a20 : 0xffb040, 0.5 * k, 2.2 * k, 0.28, air ? 0 : 3);
+      if (Math.random() < 0.5) fxSpawn(DV, f < 0.25 ? 0x141414 : 0x353535, 0.8 * k, 4 * k, air ? 1.4 : 2.4, air ? 2 : 6, 0.5);
+    }
+  }
+}
+// destroyed: the airframe breaks up, a tank's turret goes up in the air, bits everywhere
+function breakUp(u, v, m) {
+  const d = u.def, ud = m.userData, vel = looseVel(u, new THREE.Vector3());
+  m.updateMatrixWorld(true);
+  if (d.domain === 'air') {
+    if (ud.wingG) for (const s of [1, -1]) if (ud.wingG[s] && Math.random() < 0.75) { detachPart(ud.wingG[s], u, sideDir(u, DK).multiplyScalar(s * rnd(8, 16)).setY(rnd(2, 8)), rnd(4, 9)); delete ud.wingG[s]; }
+    if (ud.tailG && Math.random() < 0.7) { detachPart(ud.tailG, u, DK.set(rnd(-6, 6), rnd(4, 10), rnd(-6, 6)), rnd(2, 6)); ud.tailG = null; }
+    chunks(m.position, 7, 0.6, vel, 14);
+  } else if (d.domain === 'land') {
+    const t = ud.turrets && ud.turrets[0];
+    if (t && Math.random() < 0.75) { const b = detachPart(t, u, DK.set(rnd(-5, 5), rnd(18, 28), rnd(-5, 5)), rnd(3, 6)); if (b) b.spin.set(rnd(-3, 3), rnd(-6, 6), rnd(-3, 3)); }
+    if (!ud.soldiers) { TC.copy(m.position); TC.y += (d.centerY || 1) + 1; chunks(TC, 6, 0.5, vel, 12); }
+  } else { TC.copy(m.position); TC.y += (d.centerY || 1) + 2; chunks(TC, d.domain === 'sea' ? 10 : 8, d.domain === 'sea' ? 1.4 : 1, vel, d.domain === 'sea' ? 16 : 12); }
 }
 // rubble cleared to make room for a new building or command post
 function clearWreck(id) {
@@ -380,7 +512,7 @@ function renderShop() {
   }
   const box = $('shopCards'); box.innerHTML = '';
   const mobile = units.filter(u => u.team === me.team && u.def.domain !== 'bld').length;
-  for (const id of SHOP[shopTab].map(i => sideId(i, me.team)).filter(Boolean)) {
+  for (const id of SHOP[shopTab].map(i => sideId(i, me.team)).filter(id => id && !(Online.code && DEFS[id].custom))) {
     const d = DEFS[id], isB = d.domain === 'bld', nc = NONCOMBAT[d.role], own = isB || nc || Account.has(id);
     const full = isB ? !plots[me.team].some(p => !p.unit) : mobile >= UNIT_CAP + 8;
     const can = own && me.money >= d.cost && !full;
@@ -484,12 +616,14 @@ function renderMenu() {
   $('sectorInfo').innerHTML = isLanding(selCol) ? `Landing on <b>${SECTORS[selCol]}</b> · ground forces make an amphibious assault on its beach; ships and aircraft join the battle offshore`
     : (selCol < 0 ? `Deploying in <b>${HOME_NAME}</b>` : `Deploying in the <b>${SECTORS[selCol]}</b> sector`) + ` · ${held} of ${sec.length} points held` + (selCol === frontCol() ? ' · front line' : '') + (selCol < 0 ? ' · home runway and harbour' : '');
   const tabs = $('menuTabs'); tabs.innerHTML = '';
-  for (const t of ['Deploy', 'Armory', 'Play together']) {
+  if (menuTab === 'Hangar' && (!JETS_OK || Online.code)) menuTab = 'Deploy';
+  for (const t of JETS_OK && !Online.code ? ['Deploy', 'Hangar', 'Armory', 'Play together'] : ['Deploy', 'Armory', 'Play together']) {
     const b = document.createElement('button'); b.className = 'tab' + (t === menuTab ? ' on' : ''); b.textContent = t;
     b.onclick = () => { menuTab = t; renderMenu(); }; tabs.append(b);
   }
   $('starters').style.display = menuTab === 'Deploy' ? '' : 'none'; $('armory').style.display = menuTab === 'Armory' ? '' : 'none'; $('online').style.display = menuTab === 'Play together' ? '' : 'none';
-  if (menuTab === 'Deploy') renderStarters(); else if (menuTab === 'Armory') renderArmory(); else renderOnline();
+  $('hangar').style.display = menuTab === 'Hangar' ? '' : 'none';
+  if (menuTab === 'Deploy') renderStarters(); else if (menuTab === 'Armory') renderArmory(); else if (menuTab === 'Hangar') renderHangar(); else renderOnline();
   renderNameRow();
   const row = $('menuBtns'); row.innerHTML = '';
   const mk = (label, alt, fn) => { const b = document.createElement('button'); b.className = 'btn' + (alt ? ' alt' : ''); b.textContent = label; b.onclick = fn; row.append(b); };
@@ -589,7 +723,7 @@ function renderNameRow() {
 }
 function renderStarters() {
   const box = $('starters'); box.innerHTML = '';
-  const ids = SHOP.Air.concat(SHOP.Land, SHOP.Sea).map(i => sideId(i, me.team)).filter(id => id && !NONCOMBAT[DEFS[id].role] && Account.has(id));
+  const ids = SHOP.Air.concat(SHOP.Land, SHOP.Sea).map(i => sideId(i, me.team)).filter(id => id && !NONCOMBAT[DEFS[id].role] && Account.has(id) && !(Online.code && DEFS[id].custom));
   if (!ids.includes(lastBought)) lastBought = ids[0];
   const wait = state === 'map' && me.deployCd > 0;
   for (const id of ids) {
@@ -1063,7 +1197,7 @@ function loop(now) {
   if (running) {
     fillControls();
     if (Online.code) Online.frame(dt); else step(dt);
-    Scenery.update(dt); updateWrecks(dt); updateFx(dt);
+    Scenery.update(dt); updateWrecks(dt); updateDebris(dt); updateFx(dt);
     if (state === 'dead') { deadT -= dt; if (deadT <= 0 && !$('menu').classList.contains('on')) showRespawn(); }
   }
   syncView(running ? dt : 0);
