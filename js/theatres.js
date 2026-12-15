@@ -379,7 +379,7 @@ const MOD_THEATRE = {
     { id: 'ac130', base: 'c47', shop: 'Air', after: 'f117',
       o: { tier: 4, name: 'AC-130J Ghostrider', role: 'gunship', gunship: 1, model: 'bomber', engines: 4, big: 1, cargoLook: 1, pay: undefined,
         cost: 1900, aiCost: 1000, max: 1, hp: 760, speed: 80, turn: 0.75, radius: 13, crew: 13, camDist: 62, camH: 16, gear: 2.2,
-        desc: 'Gunship. Fly it as pilot, then press C to man the guns: the autopilot circles left while you aim 40mm and 105mm guns at anything below.',
+        desc: 'Gunship. Fly it while your gunner fires the 40mm, or press C to man the guns yourself while the pilot hunts down targets and circles them.',
         gunLabel: '40mm Bofors', gun: { kind: 'shell', dmg: 50, splash: 9, rate: 0.4, range: 950, vel: 520 },
         alt: { kind: 'shell', dmg: 290, splash: 28, cd: 4, vel: 440, range: 1000, label: '105mm Howitzer' } },
       cn: { id: 'y9g', name: 'Y-9 Gunship' } },
