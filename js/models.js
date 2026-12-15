@@ -735,7 +735,15 @@ function finDecal(g, f, spec, bl, bt, h, tl, tt) {
     onFin(g, f, geo, m, h * k, side * 0.095, cz).userData.decal = true;
   }
 }
-// the wing planforms (JET_WINGS) and their arithmetic (jetWingShape) are in customjets.js
+// half-wing planforms [root x, root leading z, root trailing z, tip x, tip leading z, tip trailing z]
+const JET_WINGS = {
+  swept: { w: [0.8, 1.6, -3.0, 5.2, -2.3, -3.5], stab: [0.8, -4.8, -6.9, 3.1, -6.3, -7.2], lerx: [0.75, 4.2, 1.6, 1.4, 1.6, 1.2] },
+  delta: { w: [0.8, 2.8, -4.6, 5.4, -3.7, -4.8] },
+  canard: { w: [0.8, 2.6, -4.4, 5.4, -3.4, -4.7], can: [0.9, 4.6, 3.4, 2.7, 3.7, 3.05] },
+  diamond: { w: [0.8, 1.8, -4.4, 5.2, -3.4, -4.6], stab: [0.8, -5.0, -7.0, 3.2, -6.7, -7.4], lerx: [0.75, 3.6, 1.6, 1.25, 1.6, 1.3] },
+  swing: { swing: 1, glove: [0.9, 3.6, -1.6, 2.2, -0.6, -2.0], stab: [0.9, -4.9, -7.0, 3.3, -6.6, -7.5] },
+  forward: { w: [0.8, 0.4, -3.4, 5.0, 1.5, 0.3], can: [0.9, 4.6, 3.6, 2.4, 3.9, 3.2], stab: [0.8, -5.0, -6.8, 2.6, -6.4, -7.0] }
+};
 // where along a half wing a station at fraction f of the span sits: x and the leading / trailing edge there
 function wingAt(w, f) { return { x: lerp(w[0], w[3], f), le: lerp(w[1], w[4], f), te: lerp(w[2], w[5], f) }; }
 // an all-moving surface pair (tailplanes or canards): both halves turn together about a line across the body
@@ -825,8 +833,7 @@ function buildJet(team, d, spec) {
   }
   // weapons: wingtip rails, wing pylons, belly stations; stealth jets carry theirs inside, behind bay doors
   const arms = spec.arms;
-  if (spec.stores) customStores(g, spec, W, wy, tip, body);
-  else if (arms === 'internal') { bx(g, 1.3, 0.04, 4.2, BAY, 0, -0.93, -0.6); for (const s of [1, -1]) bx(g, 0.04, 0.05, 4.2, MOUTH, s * 0.66, -0.94, -0.6); }
+  if (arms === 'internal') { bx(g, 1.3, 0.04, 4.2, BAY, 0, -0.93, -0.6); for (const s of [1, -1]) bx(g, 0.04, 0.05, 4.2, MOUTH, s * 0.66, -0.94, -0.6); }
   else {
     if (tip) for (const s of [1, -1]) { const t = wingAt(tip, 1); missile(g, s * (t.x + 0.14), wy, (t.le + t.te) / 2 + 0.3, 2.3, 0.095); }
     const stations = tip ? [0.42, 0.7].map(f => wingAt(tip, f)) : [];
@@ -856,29 +863,6 @@ function buildJet(team, d, spec) {
   if (d.big) g.scale.setScalar(d.big);
   return g;
 }
-// the weapons a jet built in the Hangar carries, station by station (spec.stores: tip, inner, outer, belly, bay)
-function storeAt(g, id, x, y, z, big) {
-  if (id === 'aam') missile(g, x, y, z, 2.8, 0.12);
-  else if (id === 'amraam') missile(g, x, y, z, 3.3, 0.14);
-  else if (id === 'phoenix') missile(g, x, y - 0.06, z, 3.7, 0.2);
-  else if (id === 'bombs') bomb(g, x, y - 0.06, z, 2.5, 0.27);
-  else if (id === 'gbombs') bomb(g, x, y - 0.12, z, 3.3, 0.36);
-  else if (id === 'rockets') rocketPod(g, x, y - 0.04, z, 2.1, 0.32);
-}
-function customStores(g, spec, W, wy, tip, body) {
-  const st = spec.stores;
-  if (st.tip && tip) for (const s of [1, -1]) { const t = wingAt(tip, 1); missile(g, s * (t.x + 0.14), wy, (t.le + t.te) / 2 + 0.3, 2.3, 0.095); }
-  const pyl = (id, x, z, chord) => { if (!id) return; for (const s of [1, -1]) { pylon(g, s * x, wy - 0.27, z, Math.max(0.9, chord * 0.6), body); storeAt(g, id, s * x, wy - 0.62, z); } };
-  if (tip) {
-    const a = wingAt(tip, 0.42), b = wingAt(tip, 0.7);
-    pyl(st.inner, a.x, (a.le + a.te) / 2 + 0.25, a.le - a.te); pyl(st.outer, b.x, (b.le + b.te) / 2 + 0.25, b.le - b.te);
-  } else if (W.swing) pyl(st.inner, 1.6, -0.4 + (W.dz || 0), 2.6);
-  if (st.belly) for (const s of [1, -1]) storeAt(g, st.belly, s * 0.55, -1.08 + 0.06, -1.4);
-  if (spec.stealth) { bx(g, 1.3, 0.04, 4.2, BAY, 0, -0.93, -0.6); for (const s of [1, -1]) bx(g, 0.04, 0.05, 4.2, MOUTH, s * 0.66, -0.94, -0.6); }
-  if ((st.tip || st.inner || st.outer || st.belly) && (st.inner === 'gbombs' || st.belly === 'gbombs' || st.bay === 'gbombs')) {
-    cyl(g, 0.17, 0.17, 2.0, POD, -0.95, -0.85, 1.0); part(g, new THREE.SphereGeometry(0.17, 8, 6), VISOR, -0.95, -0.85, 2.0);   // targeting pod
-  }
-}
 // fin codes for the built-in jets: unit letters and a serial for the Americans, a five-digit number in red for China
 const JET_CODES = { spitfire: 'WW', mustang: 'NK', p38: 'HL', f14: 'AJ', f15: 'SJ', f22: 'FF', ju88: 'JH' };
 function jetCode(d, team) {
@@ -905,16 +889,107 @@ const JET_PAINT = {
   aggressor: () => skin('splinter', 0x86a4c2, 0x3f5f88, 0xc8d2dc, 8), red: () => skin('splinter', 0xb03a2e, 0x6e2620, 0xd8d0c0, 8)
 };
 const DARK_PAINT = { dark: 1, black: 1, jungle: 1, red: 1, navy: 1 };
-// a jet designed in the Hangar (d.cj is the design; see customjets.js)
+// ---------- jets built in the Hangar Workshop (d.cj is the design; see customjets.js) ----------
+// Each part is drawn in its own frame (stack parts along +y, surface parts with +y out of the surface and +z forward),
+// then placed by its matrix. In battle the parts are baked into one model and merged like any other jet.
+const ARMOUR = mat(0x4a4e52);
+function lathY(g, prof, m) { const me = lathe(g, prof.map(p => [p[0], p[1]]), m, 0, 0, 0, 14); me.geometry.rotateX(-Math.PI / 2); return me; }
+function wingMesh(g, shape, m) {
+  const me = planform(shape, 0.2, m);                       // span along x, chord along z, thickness along y ...
+  me.geometry.applyMatrix4(new THREE.Matrix4().set(0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1));   // ... turned to span y, thickness x
+  g.add(me); return me;
+}
+function flameAt(g, burners, y, r, len) {
+  for (const [k, m, l] of [[0.7, FLAME[0], 3.6 * len], [0.42, FLAME[1], 2 * len]]) {
+    const f = new THREE.Mesh(FLAME_GEO, m); f.position.set(0, y, 0); f.rotation.x = Math.PI / 2; f.scale.set(r * k, r * k, r * l);
+    f.userData.fx = 1; f.userData.keep = 1; f.userData.len = r * l; g.add(f); burners.push(f);
+  }
+}
+// one part of a Workshop jet, in its own frame. o: { body, tm, burners, stealth, code, accent, ink, fin (draw the fin code) }
+function jetPartMesh(p, o) {
+  const D = JET_KITBY[p.t], g = new THREE.Group(), body = o.body, L = D.len;
+  if (D.root) {
+    lathY(g, [[0.95, 0], [0.95, L * 0.35], [0.88, L * 0.7], [0.75, L]], body);
+    const Lc = D.seats === 2 ? 3.2 : 2.1, yc = L * 0.62, c = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    c.rotateX(Math.PI / 2); c.scale(0.56, Lc / 2, 0.62); c.translate(0, yc, 0.62); part(g, c, CANOPY[o.stealth ? 1 : 0]);
+    for (const y of D.seats === 2 ? [yc + Lc * 0.2, yc - Lc * 0.2] : [yc]) { part(g, new THREE.SphereGeometry(0.21, 8, 6), HELMET, 0, y, 1.0); bx(g, 0.44, 0.12, 0.6, SEAT, 0, y - 0.32, 0.9); }
+    const f = part(g, new THREE.TorusGeometry(1, 0.045, 4, 14, Math.PI), MOUTH, 0, yc + Lc * 0.36, 0.62); f.rotation.x = Math.PI / 2; f.rotation.z = Math.PI / 2; f.scale.set(0.62, 0.56, 1);
+  } else if (D.stack && D.end === 'base' && !D.thrust) {                                       // noses
+    lathY(g, D.id === 'needle' ? [[0.75, 0], [0.55, L * 0.4], [0.3, L * 0.8], [0, L]] : [[0.75, 0], [0.62, L * 0.35], [0.4, L * 0.72], [0, L]], o.stealth || D.id === 'needle' ? body : RADOME);
+    cyl(g, 0.025, 0.025, 1.2, STRUT, 0, L + 0.5, 0, 'y');
+  } else if (D.stack && D.thrust) {                                                             // engines
+    const xs = D.twin ? [0.52, -0.52] : [0], r = D.twin ? 0.5 : 0.66;
+    if (D.twin) { lathY(g, [[0.95, 0], [0.95, L * 0.5], [0.85, L]], body).scale.x = 1.25; }
+    else lathY(g, [[0.95, 0], [0.9, L * 0.5], [0.72, L]], body);
+    for (const x of xs) {
+      cyl(g, r * 0.84, r, 1.1, NOZ, x, L + 0.5, 0, 'y'); cyl(g, r * 0.78, r * 0.78, 0.04, MOUTH, x, L + 1.07, 0, 'y'); cyl(g, r * 0.5, r * 0.5, 0.04, GLOW, x, L + 1.1, 0, 'y');
+      const before = o.burners.length; flameAt(g, o.burners, L + 1.12, r, D.burn ? 1 : 0.55);
+      for (const f of o.burners.slice(before)) f.position.x = x;
+    }
+  } else if (D.stack) {                                                                         // fuselage sections
+    cyl(g, D.r1, D.r0, L, body, 0, L / 2, 0, 'y');
+    if (D.bay) { bx(g, 1.2, L * 0.8, 0.04, BAY, 0, L / 2, -0.94); for (const x of [0.6, -0.6]) bx(g, 0.04, L * 0.8, 0.05, MOUTH, x, L / 2, -0.95); }
+  } else if (D.wing) {
+    const S = WING_SHAPES[D.wing]; wingMesh(g, S, body);
+    if (o.fin) {                                                                                 // the squadron code on a fin
+      const m = finMark(o.code, o.accent, o.ink), ch = ((S[0][1] - S[3][1]) * 0.4 + (S[1][1] - S[2][1]) * 0.6) * 0.8, h = S[1][0] * 0.55, cz = (S[0][1] + S[3][1] + S[1][1] + S[2][1]) / 4;
+      for (const side of [1, -1]) {
+        const geo = new THREE.PlaneGeometry(ch, h);
+        geo.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, -side), new THREE.Vector3(0, 1, 0), new THREE.Vector3(side, 0, 0)));
+        const me = part(g, geo, m, side * 0.11, S[1][0] * 0.55, cz); me.userData.decal = true;
+      }
+    }
+  } else if (D.thrust) {                                                                         // engine pods
+    bx(g, 0.12, 0.5, 1.8, body, 0, 0.25, 0);
+    cyl(g, 0.55, 0.6, 3.6, body, 0, 0.95, -0.2); cyl(g, 0.45, 0.45, 0.05, MOUTH, 0, 0.95, 1.62);
+    cyl(g, 0.5, 0.42, 0.9, NOZ, 0, 0.95, -2.45);
+    const before = o.burners.length; flameAt(g, o.burners, 0, 0.45, D.burn ? 1 : 0.55);
+    for (const f of o.burners.slice(before)) { f.rotation.x = 0; f.position.set(0, 0.95, -2.9); }
+  } else if (D.intake) {
+    bx(g, 0.9, 0.72, 3.2, body, 0, 0.36, 0); bx(g, 0.74, 0.56, 0.06, MOUTH, 0, 0.38, 1.62); bx(g, 0.96, 0.08, 0.6, body, 0, 0.74, 1.4);
+  } else if (D.gun) {
+    const big = D.id === 'gsh30' ? 1.3 : D.id === 'gau12' ? 1.15 : 1;
+    bx(g, 0.34 * big, 0.3 * big, 1.8 * big, body, 0, 0.17 * big, 0);
+    if (D.id === 'gau12') for (const a of [0, 2.1, 4.2]) cyl(g, 0.035, 0.035, 0.8, NOZ, Math.cos(a) * 0.07, 0.22 + Math.sin(a) * 0.07, 1.3);
+    else cyl(g, 0.05 * big, 0.05 * big, 0.7 * big, NOZ, 0, 0.2 * big, 1.1 * big + 0.2);
+  } else if (D.id === 'armour') {
+    bx(g, 1.6, 0.12, 2.6, ARMOUR, 0, 0.06, 0);
+    for (const x of [-0.6, 0.6]) for (const z of [-1.1, 1.1]) part(g, new THREE.SphereGeometry(0.06, 5, 4), STRUT, x, 0.13, z);
+  } else if (D.arms) {
+    const y = 0.32 + D.rad;
+    bx(g, 0.1, 0.34, Math.max(0.8, D.len * 0.35), body, 0, 0.17, 0);
+    if (D.arms === 'bombs' || D.arms === 'gbombs') bomb(g, 0, y, 0, D.len, D.rad);
+    else if (D.arms === 'rockets') rocketPod(g, 0, y, 0, D.len, D.rad);
+    else missile(g, 0, y, 0, D.len, D.rad);
+  }
+  return g;
+}
+// what jetPartMesh needs from a design
+function jetLook(j, team) {
+  const paint = JET_PAINT[j.paint] ? j.paint : 'grey';
+  return { body: JET_PAINT[paint](), tm: teamMat(team), stealth: !!j.stealth, code: (j.code || 'CJ 01').slice(0, 6), accent: j.accentHex !== undefined ? j.accentHex : (JET_ACCENTS.find(a => a.id === j.accent) || {}).hex,
+    ink: DARK_PAINT[paint] ? '#ececec' : '#22262a' };
+}
 function mCustomJet(team, d) {
-  const j = d.cj, P = j.parts, paint = JET_PAINT[j.paint] ? j.paint : 'grey', st = P.fus === 'stealth';
-  return buildJet(team, d, {
-    shape: jetShape(j), wing: P.wing || 'swept', noWing: !P.wing, canard: !!P.canard, canZ: j.canZ, stab: !!P.stab, tailSize: j.tailSize,
-    tail: { fin1: 'single', fin2: 'twin', vtail: 'vtail' }[P.tail] || 'none', engines: jetEngines(j), burn: { std: 0.55, ab: 1, sc: 0.8 }[P.engine] || 0.55,
-    intake: st && P.intake === 'side' ? 'caret' : P.intake, seats: P.cockpit ? P.cockpit === 'tandem' ? 2 : 1 : 0, noEngine: !P.engine, gun: P.gun, stealth: st, gold: st, armour: P.armour,
-    stores: { tip: P.tip, inner: P.inner, outer: P.outer, belly: P.belly, bay: P.bay },
-    body: JET_PAINT[paint](), code: (j.code || 'CJ 01').slice(0, 6), accent: j.accentHex, ink: DARK_PAINT[paint] ? '#ececec' : '#22262a'
-  });
+  const j = d.cj, s = jetStats(j), g = new THREE.Group(), ud = g.userData, o = jetLook(j, team), burners = [];
+  o.burners = burners;
+  ud.jet = true; ud.burners = burners; ud.ailerons = []; ud.stabs = []; ud.canards = []; ud.strobes = []; ud.teamMat = o.tm; ud.hot = [];
+  const cz = (s.lo.z + s.hi.z) / 2, shift = new THREE.Matrix4().makeTranslation(0, 0, -cz);
+  for (const p of j.parts) {
+    o.fin = s.finBig && s.finBig.p.k === p.k;
+    const pg = jetPartMesh(p, o), M = shift.clone().multiply(jetPM(p));
+    for (const c of pg.children.slice()) { c.applyMatrix4(M); g.add(c); }
+  }
+  for (let i = 0; i < burners.length; i += 2) ud.hot.push(burners[i].position.toArray());
+  for (const f of burners) f.userData.len = f.scale.z;
+  // roundels on the biggest wings, lights on the wingtips and the spine
+  for (const w of [s.wingL, s.wingR]) if (w) { const c = w.p._c; decal(g, team, Math.min(2.2, 0.6 + w.a * 0.07), c.x, c.y + 0.14, c.z - cz, 'up'); }
+  if (s.hi.x > 1.5) { navLight(g, 0, s.hi.x + 0.05, -0.1, s.com.z - cz - 1); navLight(g, 1, s.lo.x - 0.05, -0.1, s.com.z - cz - 1); }
+  ud.strobes.push(navLight(g, 0, 0, 1.0, s.com.z - cz), navLight(g, 0, 0, -1.0, s.com.z - cz + 1));
+  gearSet(g, ud, (d.gear || 1.9), -0.75, Math.min(s.hi.z - cz - 2.5, 4.5), [[1.3, s.com.z - cz - 1], [-1.3, s.com.z - cz - 1]], o.body);
+  splitAir(g, 1.3, s.lo.z - cz + (s.hi.z - s.lo.z) * 0.2, 3.5);
+  mergeParts(g);
+  return g;
 }
 // all the moving parts of a jet, every frame. u needs speed, roll, pitch, takeoff and id.
 function animJet(u, v, ud, d, dt, t) {

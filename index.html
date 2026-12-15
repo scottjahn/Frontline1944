@@ -91,8 +91,20 @@
   .hgview { position:relative; }
   .hgcanvas { width:100%; aspect-ratio:800/450; display:block; border:1px solid var(--line); border-radius:6px; cursor:grab; touch-action:none;
     background:radial-gradient(ellipse at 50% 35%, #4a5048, #1d211c 75%); }
-  .hgfly { position:absolute; top:8px; left:8px; padding:4px 10px; font-size:11px; background:rgba(16,20,16,.7); }
-  .hgtools { position:absolute; top:8px; right:8px; display:flex; gap:4px; } .hgtools .tab { padding:4px 10px; font-size:11px; background:rgba(16,20,16,.7); }
+  .hgtl { position:absolute; top:8px; left:8px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .hgtl .tab, .hgsym .tab { padding:4px 10px; font-size:11px; background:rgba(16,20,16,.7); margin:0; }
+  .hgtl .tab.on, .hgsym .tab.on { background:var(--amber); color:#1a1a12; border-color:var(--amber); }
+  .hgsym { display:flex; gap:2px; align-items:center; background:rgba(16,20,16,.55); border-radius:5px; padding:0 0 0 8px; }
+  .hgsym span { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:#cfcab4; margin-right:4px; }
+  .hglegend { position:absolute; top:40px; left:10px; display:flex; gap:10px; font-size:11px; color:#cfcab4; pointer-events:none; }
+  .hglegend span { display:flex; align-items:center; gap:4px; } .hglegend i { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .hghint.say { color:#ffd27a; font-size:12.5px; text-shadow:0 1px 3px #000; }
+  .hgghost.bad { background:#5a241c; border-color:#ff5a4a; }
+  .hgpad { display:grid; grid-template-columns:repeat(4, 1fr); gap:4px; } .hgpad .chip { margin:0; padding:5px 4px; font-size:11px; justify-content:center; }
+  .hgchecks { display:flex; flex-direction:column; gap:2px; margin-top:4px; font-size:12px; }
+  .hgchecks div { display:flex; gap:6px; } .hgchecks i { font-style:normal; width:14px; flex:none; }
+  .hgchecks .ok { color:#a9c99a; } .hgchecks .ok i { color:#7fd36b; } .hgchecks .no { color:#ffc2b2; } .hgchecks .no i { color:#ff6b4a; }
+  .hgtools { position:absolute; bottom:30px; right:8px; display:flex; gap:4px; } .hgtools .tab { padding:4px 10px; font-size:11px; background:rgba(16,20,16,.7); }
   .hgtools .tab:disabled { opacity:.35; cursor:default; }
   .hghint { position:absolute; bottom:6px; left:10px; right:10px; font-size:11px; color:#a9a58e; pointer-events:none; text-align:center; }
   .hgtray { position:absolute; inset:0; background:rgba(22,27,21,.94); border:1px solid var(--line); border-radius:6px; padding:8px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }

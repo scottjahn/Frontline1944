@@ -393,6 +393,7 @@ function airHurt(u) {
   h.pull = u.dmgW ? u.dmgW * pullMax : u.dmgA ? u.dmgA * pullMax * 0.15 : 0;
   h.sink = u.dmgW ? 0.1 : 0; h.climb = u.dmgW ? -0.03 : 9;
   h.power = (u.dmgW ? 0.85 : 1) * (f < 0.45 ? 0.9 : 1);
+  h.pull += d.pull || 0;                           // a lopsided jet built in the Hangar pulls to one side all the time
   return h;
 }
 const HURT = { turn: 1, pull: 0, sink: 0, climb: 9, power: 1 };
@@ -417,7 +418,7 @@ function moveAir(u, dt) {
   if (dw && step * dw < 0) step = clamp(step, -mt * 0.25, mt * 0.25);   // with one wing it barely turns away from the missing side
   u.yaw += step + hurt.pull * dt;
   u.pitch = clamp(u.pitch + clamp(Math.min(wp, hurt.climb) - u.pitch, -mt * 0.8, mt * 0.8) - hurt.sink * dt, -1.2, 1.2);
-  let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0);
+  let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0) - (d.pull || 0) * 2;
   if (dw) tr = dw > 0 ? Math.min(tr, -0.5) : Math.max(tr, 0.5);     // the good wing lifts: it always leans toward the missing one
   u.roll += (tr - u.roll) * Math.min(1, dt * 4);
   u.speed += (d.speed * u.throttleT * hurt.power - u.speed) * Math.min(1, dt * 0.8);
