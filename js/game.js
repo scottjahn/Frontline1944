@@ -94,6 +94,8 @@ function wireOut() {
   Out.control = (pl, u) => { if (pl === me) onControl(u); };
   Out.over = showOver;
   Out.season = s => { showBanner(s.name, s.desc); showMsg(`Season change: ${s.name}. ${s.desc}.`); };
+  Out.captive = (pl, van) => { if (pl === me) beCaptive(van); };
+  Out.freed = (pl, how) => { if (pl === me) beFreed(how); };
 }
 
 // -------------------------------------------------------------- the units on screen
@@ -375,13 +377,14 @@ function updateWrecks(dt) {
       continue;
     }
     if (w.state === 'sink') {
-      w.k = Math.min(1, w.k + dt / 12);
-      const air = w.def.domain === 'air';
-      const depth = air ? w.def.radius * 0.25 : w.def.beam * 0.42;
+      const air = w.def.domain === 'air', big = !air && w.def.len;
+      // ships settle slowly (half a minute for a boat, over a minute for a battleship), then slip under for good
+      w.k = Math.min(1, w.k + dt / (big ? clamp(w.def.len * 0.6, 30, 80) : 12));
+      const depth = air ? w.def.radius * 0.25 : big ? w.def.beam * 0.42 + (w.k > 0.75 ? (w.k - 0.75) * 4 * (w.def.beam * 1.2 + 6) : 0) : (w.def.beam || 2) * 0.42;
       m.position.y = w.baseY - depth * w.k;
       if (air) m.rotation.set(0.5 * w.k, w.yaw, w.roll * (1 - w.k) + 0.3 * w.k, 'YXZ');
-      else m.rotation.set(0.1 * w.k, w.yaw, w.tRoll * w.k, 'YXZ');
-      if (w.k >= 1) w.state = 'burn';
+      else m.rotation.set((big ? 0.35 : 0.1) * w.k * w.k, w.yaw, w.tRoll * w.k, 'YXZ');
+      if (w.k >= 1) { if (big) { clearWreck(w.id); break; } w.state = 'burn'; }
     }
     if (w.t < w.smokeFor) {
       w.smokeT -= dt;
@@ -398,11 +401,15 @@ const PGEO = {
   bomb: new THREE.CylinderGeometry(0.45, 0.3, 2.2, 6).rotateX(Math.PI / 2), nuke: new THREE.CylinderGeometry(1.5, 0.9, 6, 8).rotateX(Math.PI / 2), torpedo: new THREE.CylinderGeometry(0.45, 0.45, 5, 6).rotateX(Math.PI / 2),
   aam: new THREE.CylinderGeometry(0.24, 0.24, 3.6, 6).rotateX(Math.PI / 2)
 };
+PGEO.cluster = new THREE.CylinderGeometry(0.6, 0.45, 3, 6).rotateX(Math.PI / 2); PGEO.fire = PGEO.bomb;
+PGEO.guided = new THREE.CylinderGeometry(0.5, 0.35, 3, 6).rotateX(Math.PI / 2); PGEO.depth = new THREE.CylinderGeometry(0.55, 0.55, 1.2, 8);
 const PMAT = {
   bullet: new THREE.MeshBasicMaterial({ color: 0xffe27a }), shell: new THREE.MeshBasicMaterial({ color: 0xff9a3a }),
   bomb: new THREE.MeshLambertMaterial({ color: 0x2a2d28 }), nuke: new THREE.MeshLambertMaterial({ color: 0xd8c23a }), torpedo: new THREE.MeshLambertMaterial({ color: 0x30343a }),
   aam: new THREE.MeshBasicMaterial({ color: 0xf4f4ee })
 };
+PMAT.cluster = new THREE.MeshLambertMaterial({ color: 0x5a5a3a }); PMAT.fire = new THREE.MeshLambertMaterial({ color: 0x8a2a1a });
+PMAT.guided = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 }); PMAT.depth = new THREE.MeshLambertMaterial({ color: 0x2a3a4a });
 function syncProjs(dt) {
   for (const p of projs) {
     let v = projViews.get(p.id);
@@ -462,26 +469,47 @@ function refreshFront() {
 function onControl(u) {
   focus = u.pos; focusDef = u.def; camYaw = u.yaw; camPitch = u.def.domain === 'air' && !u.def.heli ? 0 : -0.12;
   $('vname').textContent = u.def.name;
-  $('vdomain').textContent = (u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
-  $('w2row').style.display = u.def.alt ? 'flex' : 'none'; if (u.def.alt) $('w2n').textContent = u.def.alt.label;
+  $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
+  const alt = altOf(u);
+  $('w2row').style.display = alt ? 'flex' : 'none'; if (alt) $('w2n').textContent = alt.label;
   $('w1n').textContent = u.def.gun ? u.def.gunLabel || (u.def.gun.kind === 'shell' ? 'Main guns' : 'Machine guns') : 'Unarmed';
-  const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!(u.def.sub || u.def.gunship)); tc.classList.toggle('noalt', !u.def.alt);
-  if (u.def.alt) $('tAlt').textContent = u.def.alt.label.split(' ')[0];
+  const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!(u.def.sub || u.def.gunship || u.def.combo)); tc.classList.toggle('noalt', !alt);
+  tc.classList.toggle('air', u.def.domain === 'air');
+  if (alt) $('tAlt').textContent = alt.label.split(' ')[0];
   $('tDive').textContent = diveLabel(u);
   if (pendingDeploy) { const p = pendingDeploy; pendingDeploy = null; enterBattle(p.id, p.col, p.first, u); }
 }
 // C / the Dive button: a submarine dives or surfaces, a gunship swaps between pilot and gunner
-function diveLabel(u) { return u.def.gunship ? (u.diveT > 0.5 ? 'Pilot' : 'Gunner') : u.diveT > 0.5 ? 'Rise' : 'Dive'; }
+function diveLabel(u) { if (u.def.combo) return 'Cast off'; return u.def.gunship ? (u.diveT > 0.5 ? 'Pilot' : 'Gunner') : u.diveT > 0.5 ? 'Rise' : 'Dive'; }
 function diveKey() {
-  if (state !== 'playing' || !me.unit || !(me.unit.def.sub || me.unit.def.gunship)) return;
+  if (state !== 'playing' || !me.unit || !(me.unit.def.sub || me.unit.def.gunship || me.unit.def.combo)) return;
   if (me.unit.def.gunship && me.unit.diveT > 0.5) { camYaw = me.unit.yaw; camPitch = 0; }   // back to pilot: level the view, which now steers
   if (Online.on) { Online.send({ t: 'dive' }); return; }        // the button label follows the next snapshot
-  toggleDive(me); $('tDive').textContent = diveLabel(me.unit);
+  toggleDive(me); if (me.unit) $('tDive').textContent = diveLabel(me.unit);
 }
 // your vehicle is gone: the camera stays on the wreck until you pick another
 function playerDied(u) {
   const w = wreckById.get(u.id); focus = w ? w.mesh.position : null;
   state = 'dead'; deadT = 2.6; input.fire = false; input.zoom = false;
+}
+// captured by an enemy prison van: the camera rides along with it to their prison (Enter skips the ride)
+function beCaptive(van) {
+  if (typeof van === 'number') van = units.find(u => u.id === van);
+  state = 'captive'; input.fire = false; input.zoom = false;
+  $('menu').classList.remove('on'); $('shop').classList.remove('on');
+  if (van) { focus = van.pos; focusDef = van.def; }
+  showBanner('Captured!', 'You are riding to the enemy prison. Press Enter (or Map) to skip the ride.');
+}
+function beFreed(how) {
+  if (how === 'rescued' && state !== 'captive') { state = 'dead'; deadT = 2; return; }
+  state = 'dead'; deadT = how === 'jailed' ? 2.5 : 1.5;
+  showBanner(how === 'jailed' ? 'Locked up' : how === 'escaped' ? 'Escaped!' : 'Free', how === 'jailed' ? 'You lost $100. Pick a vehicle to rejoin the battle.' : 'Pick a vehicle to rejoin the battle.');
+}
+function skipRide() { if (state !== 'captive') return; if (Online.code) Online.send({ t: 'jail' }); else jailNow(me); }
+// X: jump out of your aircraft (it flies on, burning, until it crashes)
+function bailKey() {
+  if (state !== 'playing' || !me.unit || me.unit.def.domain !== 'air') return;
+  if (Online.code) Online.send({ t: 'bail' }); else bailOut(me);
 }
 function switchVehicle() { if (state !== 'playing') return; if (Online.on) Online.send({ t: 'switch' }); else switchUnit(me); }
 function computeAim() {
@@ -516,7 +544,7 @@ function snapZoom() {
 }
 // the enemy aircraft in your missile seeker: the one you are zoomed on, or the nearest to the reticle
 function playerLock() {
-  const a = me.unit && me.unit.def.alt; if (!a || a.kind !== 'aam') return null;
+  const a = me.unit && altOf(me.unit); if (!a || a.kind !== 'aam') return null;
   if (zoomTarget && zoomTarget.def.domain === 'air' && !zoomTarget.dead) return zoomTarget;
   return airLock(me.team, camera.position, aimDir, 0.3, a.range);
 }
@@ -546,7 +574,8 @@ function updateCamera(dt) {
 
 // -------------------------------------------------------------- shop & menus
 let shopTab = 'Air';
-function statLine(d) {
+function statLine(d, load) {
+  if (load && load !== 'std') { const a = makeOrdnance(d, load); if (a) d = Object.assign({}, d, { alt: a }); }
   if (d.domain === 'bld') return `${d.people} ${d.job}` + (d.perHead ? ` · +$${d.people * d.perHead} every ${INCOME_PERIOD}s` : '') + ` · ${d.hp} HP`;
   return `${d.hp} HP · speed ${d.speed}` + (d.gun ? ` · gun ${d.gun.dmg}` : '') + (d.alt ? ` · ${d.alt.label}` : '') + (d.pay ? ` · pays $${d.pay} a trip` : '');
 }
@@ -663,14 +692,18 @@ function renderMenu() {
   $('sectorInfo').innerHTML = isLanding(selCol) ? `Landing on <b>${SECTORS[selCol]}</b> · ground forces make an amphibious assault on its beach; ships and aircraft join the battle offshore`
     : (selCol < 0 ? `Deploying in <b>${HOME_NAME}</b>` : `Deploying in the <b>${SECTORS[selCol]}</b> sector`) + ` · ${held} of ${sec.length} points held` + (selCol === frontCol() ? ' · front line' : '') + (selCol < 0 ? ' · home runway and harbour' : '');
   const tabs = $('menuTabs'); tabs.innerHTML = '';
-  if (menuTab === 'Hangar' && (!JETS_OK || Online.code)) menuTab = 'Deploy';
-  for (const t of JETS_OK && !Online.code ? ['Deploy', 'Hangar', 'Armory', 'Play together'] : ['Deploy', 'Armory', 'Play together']) {
+  if ((menuTab === 'Hangar' || menuTab === 'Battle setup') && Online.code) menuTab = 'Deploy';
+  for (const t of !Online.code ? ['Deploy', 'Hangar', 'Battle setup', 'Armory', 'Play together'] : ['Deploy', 'Armory', 'Play together']) {
     const b = document.createElement('button'); b.className = 'tab' + (t === menuTab ? ' on' : ''); b.textContent = t;
     b.onclick = () => { menuTab = t; renderMenu(); }; tabs.append(b);
   }
   $('starters').style.display = menuTab === 'Deploy' ? '' : 'none'; $('armory').style.display = menuTab === 'Armory' ? '' : 'none'; $('online').style.display = menuTab === 'Play together' ? '' : 'none';
-  $('hangar').style.display = menuTab === 'Hangar' ? '' : 'none';
-  if (menuTab === 'Deploy') renderStarters(); else if (menuTab === 'Armory') renderArmory(); else if (menuTab === 'Hangar') renderHangar(); else renderOnline();
+  const kinds = hangarKinds(); if (!kinds.includes(hangarKind)) hangarKind = kinds[0];
+  $('hangarKinds').style.display = menuTab === 'Hangar' ? '' : 'none';
+  $('hangar').style.display = menuTab === 'Hangar' && hangarKind === 'Jets' ? '' : 'none';
+  $('garage').style.display = menuTab === 'Hangar' && hangarKind !== 'Jets' ? '' : 'none';
+  $('setup').style.display = menuTab === 'Battle setup' ? '' : 'none';
+  if (menuTab === 'Deploy') renderStarters(); else if (menuTab === 'Armory') renderArmory(); else if (menuTab === 'Hangar') renderHangarKinds(); else if (menuTab === 'Battle setup') renderSetup(); else renderOnline();
   renderNameRow();
   const row = $('menuBtns'); row.innerHTML = '';
   const mk = (label, alt, fn) => { const b = document.createElement('button'); b.className = 'btn' + (alt ? ' alt' : ''); b.textContent = label; b.onclick = fn; row.append(b); };
@@ -681,6 +714,54 @@ function renderMenu() {
     else if (Online.on && mode !== 'menu') mk('Leave the battle and bank credits', true, () => { Online.ws.close(); Online.on = false; showOver(); });
     else mk('Back to single player', true, () => Online.leave());
   } else if (mode !== 'menu') mk(WAR ? 'End the match and bank credits' : 'End operation and bank credits', true, () => endBattle());
+}
+// ---- the Hangar: the jet workshop (where jets fly), piggyback planes, tanks and boats
+let hangarKind = 'Piggyback';
+function hangarKinds() { return (JETS_OK ? ['Jets'] : []).concat(['Piggyback', 'Tanks', 'Boats']); }
+function renderHangarKinds() {
+  const row = $('hangarKinds'); row.innerHTML = '';
+  for (const k of hangarKinds()) {
+    const b = document.createElement('button'); b.className = 'tab' + (k === hangarKind ? ' on' : '');
+    b.textContent = { Jets: 'Jet workshop', Piggyback: 'Strap planes together', Tanks: 'Tank workshop', Boats: 'Boat workshop' }[k];
+    b.onclick = () => { hangarKind = k; renderMenu(); }; row.append(b);
+  }
+  if (hangarKind === 'Jets') renderHangar(); else renderGarage({ Piggyback: 'piggy', Tanks: 'tank', Boats: 'boat' }[hangarKind]);
+}
+// ---- Battle setup: how big each army is and which vehicles it may field (kept between visits; the host's go online)
+const FORCES_KEY = 'frontline1944.forces';
+function loadForces() { try { const o = JSON.parse(localStorage.getItem(FORCES_KEY)); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } }
+function saveForces(o) { try { localStorage.setItem(FORCES_KEY, JSON.stringify(o)); } catch (e) { } if (!Online.code) setForces(o); }
+const FORCE_SIZES = [[0.25, 'Tiny'], [0.5, 'Small'], [1, 'Normal'], [1.5, 'Large'], [2, 'Huge'], [2.5, 'Massive']];
+function renderSetup() {
+  const box = $('setup'); box.innerHTML = '';
+  const f = loadForces() || { size: [1, 1], off: [[], []] }; f.size = f.size || [1, 1]; f.off = f.off || [[], []];
+  const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.append(e); return e; };
+  const cols = el('div', 'setupcols', box);
+  for (const side of [0, 1]) {
+    const col = el('div', 'arm', cols);
+    el('div', 'k', col, side === 0 ? 'Your side' : 'The enemy');
+    el('div', 't', col, side === 0 ? (WAR ? 'Your army' : `${SIDE_PL[me.team]} and your allies`) : (WAR ? 'Every other army' : `The ${SIDE_PL[1 - me.team]}`));
+    const sr = el('div', 'grrow', col); el('span', 'lbl', sr, 'Army size');
+    for (const [v, t] of FORCE_SIZES) { const b = el('button', 'tab' + (f.size[side] === v ? ' on' : ''), sr, t); b.onclick = () => { f.size[side] = v; saveForces(f); renderSetup(); }; }
+    for (const br of ['Air', 'Land', 'Sea']) {
+      const g = el('div', 'grgroup', col), head = el('div', 'k', g, br + ' vehicles'), row = el('div', 'chips', g);
+      const ids = SHOP[br].filter(id => DEFS[id] && !DEFS[id].custom && DEFS[id].role !== 'airlift' && !(DEFS[id].domain === 'bld'));
+      const all = el('button', 'chip all', head, 'all'); all.onclick = () => { f.off[side] = f.off[side].filter(i => !ids.includes(i)); saveForces(f); renderSetup(); };
+      const none = el('button', 'chip all', head, 'none'); none.onclick = () => { f.off[side] = f.off[side].filter(i => !ids.includes(i)).concat(ids); saveForces(f); renderSetup(); };
+      for (const id of ids) {
+        const sid = sideId(id, side === 0 ? me.team : WAR ? 1 : 1 - me.team) || id, on = !f.off[side].includes(id);
+        const b = el('button', 'chip' + (on ? ' on' : ''), row, (DEFS[sid] || DEFS[id]).name); b.title = `Tier ${DEFS[id].tier} · ` + (DEFS[sid] || DEFS[id]).desc;
+        b.onclick = () => { f.off[side] = on ? f.off[side].concat([id]) : f.off[side].filter(i => i !== id); saveForces(f); renderSetup(); };
+      }
+    }
+  }
+  const n = el('div', 'note', box);
+  n.textContent = 'Turned-off vehicles are never sent into battle by the computer (it picks others instead); the army size scales how many vehicles each side starts with and keeps in the field. ' +
+    'Changes to which vehicles are used apply straight away; a new army size applies when a battle starts.' + (Online.code ? '' : ' Hosting an online battle uses these settings too.');
+  const row = el('div', 'netrow', box);
+  const rs = el('button', 'btn', row, state === 'menu' ? 'Restart the battle with these armies' : 'End this operation and restart with these armies');
+  rs.onclick = () => { if (state !== 'menu' && !confirm('End this operation now (credits earned so far are banked) and start again?')) return; if (state !== 'menu') endBattle(); location.reload(); };
+  const rd = el('button', 'btn alt', row, 'Back to normal armies'); rd.onclick = () => { localStorage.removeItem(FORCES_KEY); if (!Online.code) setForces(null); renderSetup(); };
 }
 // ---- playing together on the game server: host a battle and read out its code, or join one with a code
 function renderOnline() {
@@ -772,14 +853,31 @@ function renderStarters() {
   const box = $('starters'); box.innerHTML = '';
   const ids = SHOP.Air.concat(SHOP.Land, SHOP.Sea).map(i => sideId(i, me.team)).filter(id => id && !NONCOMBAT[DEFS[id].role] && Account.has(id) && !(Online.code && DEFS[id].custom));
   if (!ids.includes(lastBought)) lastBought = ids[0];
-  const wait = state === 'map' && me.deployCd > 0;
+  const wait = state === 'map' && me.deployCd > 0 && !onFoot();
   for (const id of ids) {
     const d = DEFS[id], c = document.createElement('button'); c.className = 'card' + (id === lastBought ? ' def' : '') + (wait ? ' no' : '');
     c.innerHTML = `<div class="k">${BRANCH[d.domain]} · tier ${d.tier}${id === lastBought && state === 'dead' ? ' · press Enter' : ''}</div><div class="t"></div><div class="d"></div><div class="s"></div>`;
     c.querySelector('.t').textContent = d.name; c.querySelector('.d').textContent = wait ? `Redeploy available in ${Math.ceil(me.deployCd)}s.` : d.desc; c.querySelector('.s').textContent = statLine(d);
     c.onclick = () => deploy(id); box.append(c);
+    const opts = ordnanceOpts(d);
+    if (opts.length > 1) {                    // aircraft: pick the bombs or missiles it carries
+      const l = document.createElement('label'); l.className = 'load'; l.innerHTML = '<span>Load</span><select></select>';
+      const sel = l.lastChild, cur = loadOf(id);
+      for (const k of opts) { const o = document.createElement('option'); o.value = k; o.textContent = k === 'std' && d.alt ? d.alt.label : ORDNANCE[k].label; o.title = ORDNANCE[k].desc; if (k === cur) o.selected = true; sel.append(o); }
+      for (const ev of ['click', 'mousedown', 'touchstart', 'keydown']) sel.addEventListener(ev, e => e.stopPropagation());
+      l.addEventListener('click', e => e.stopPropagation());
+      sel.onchange = () => { setLoad(id, sel.value); c.querySelector('.s').textContent = statLine(d, sel.value); };
+      c.querySelector('.s').textContent = statLine(d, cur);
+      c.append(l);
+    }
   }
 }
+// the bombs or missiles you chose for each aircraft (kept between visits)
+const LOADS_KEY = 'frontline1944.loads';
+function loadsAll() { try { return JSON.parse(localStorage.getItem(LOADS_KEY)) || {}; } catch (e) { return {}; } }
+function loadOf(id) { const d = DEFS[id], k = loadsAll()[id]; return d && k && ordnanceOpts(d).includes(k) ? k : 'std'; }
+function setLoad(id, k) { const a = loadsAll(); a[id] = k; try { localStorage.setItem(LOADS_KEY, JSON.stringify(a)); } catch (e) { } }
+function onFoot() { return !!(me.unit && !me.unit.dead && PERSON[me.unit.def.role]); }
 function renderArmory() {
   const box = $('armory'); box.innerHTML = '';
   for (const br of ['air', 'land', 'sea']) {
@@ -806,17 +904,17 @@ function renderArmory() {
 let pendingDeploy = null;
 function deploy(id) {
   if (!Account.has(id) || !sideOk(id, me.team) || NONCOMBAT[DEFS[id].role] || state === 'over') return;
-  const first = state === 'menu', redeploy = state === 'map' || state === 'shop';
-  if (redeploy && me.deployCd > 0) return;
+  const first = state === 'menu', redeploy = state === 'map' || state === 'shop', load = loadOf(id);
+  if (redeploy && me.deployCd > 0 && !onFoot()) return;
   initAudio();
   if (Online.code) {
     if (!Online.on || pendingDeploy) return;
     const p = pendingDeploy = { id, col: selCol, first };
-    Online.send({ t: 'deploy', id, col: selCol }); lockPointer();
+    Online.load = { id, load }; Online.send({ t: 'deploy', id, col: selCol, load }); lockPointer();
     setTimeout(() => { if (pendingDeploy === p) { pendingDeploy = null; if (document.exitPointerLock) document.exitPointerLock(); showMsg('The server could not deploy that vehicle. Try again.', 'bad'); } }, 4000);
     return;
   }
-  const u = deployPlayer(me, id, selCol); if (!u) return;     // your previous personal vehicle is withdrawn
+  const u = deployPlayer(me, id, selCol, load); if (!u) return;     // your previous personal vehicle is withdrawn
   enterBattle(id, selCol, first, u);
 }
 function enterBattle(id, col, first, u) {
@@ -878,7 +976,7 @@ function ordinal(n) { return n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'r
 let ovCtx, miniCtx, miniBg;
 function drawOverlay() {
   const cv = $('ov'), w = cv.width, h = cv.height, c = ovCtx; c.clearRect(0, 0, w, h);
-  if (state !== 'playing' && state !== 'dead') { zoomTarget = null; return; }
+  if (state !== 'playing' && state !== 'dead' && state !== 'captive') { zoomTarget = null; return; }
   zoomTarget = null;
   if (input.zoom && me.unit) zoomTarget = nearestToReticle(0.1);
   for (const u of units) {
@@ -933,6 +1031,14 @@ function drawOverlay() {
       c.fillStyle = c.strokeStyle; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.6)';
       const t = ready ? 'LOCK' : 'RELOADING'; c.strokeText(t, sx, sy - b - 5); c.fillText(t, sx, sy - b - 5);
     }
+  }
+  if (state === 'playing' && me.unit && me.unit.doomed && time % 0.6 < 0.4) {
+    c.font = '800 24px "Trebuchet MS",sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#ff5a1e'; c.textAlign = 'center';
+    const t = touchMode ? 'GOING DOWN · TAP BAIL OUT' : 'GOING DOWN · PRESS X TO BAIL OUT'; c.strokeText(t, w / 2, h * 0.24); c.fillText(t, w / 2, h * 0.24);
+  }
+  if (state === 'captive') {
+    c.font = '800 22px "Trebuchet MS",sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#f2c14e'; c.textAlign = 'center';
+    const t = 'CAPTURED · riding to the enemy prison · Enter skips the ride'; c.strokeText(t, w / 2, h * 0.72); c.fillText(t, w / 2, h * 0.72);
   }
   if (me.unit && projs.some(p => p.kind === 'aam' && p.tgt === me.unit) && time % 0.5 < 0.32) {
     c.font = '800 20px "Trebuchet MS",sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#ff3b30';
@@ -1210,7 +1316,7 @@ function updateHUD(dt) {
     if (d.domain === 'air') st += ` · alt ${Math.round((u.pos.y - ground(u.pos.x, u.pos.z)) * 3)} ft · throttle ${Math.round(u.throttleT * 100)}%`;
     $('vstat').textContent = st;
     if (d.gun) $('w1').style.width = clamp(1 - u.cdGun / (d.gun.rate * World.reload), 0, 1) * 100 + '%';
-    if (d.alt) $('w2').style.width = clamp(1 - u.cdAlt / (d.alt.cd * World.reload), 0, 1) * 100 + '%';
+    const alt = altOf(u); if (alt) $('w2').style.width = clamp(1 - u.cdAlt / (alt.cd * World.reload), 0, 1) * 100 + '%';
   }
   let cp = null; const capEl = $('cap');
   if (u && state === 'playing') for (const p of POINTS) if (Math.hypot(u.pos.x - p.x, u.pos.z - p.z) < (p.sea ? CAP_R_SEA : CAP_R) + 40) cp = p;
@@ -1240,7 +1346,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - lastT) / 1000, 0.05); lastT = now;
   // the shop and the map pause single player; an online battle runs on the server and never pauses
-  const running = Online.code ? true : state === 'playing' || state === 'dead' || state === 'over';
+  const running = Online.code ? true : state === 'playing' || state === 'dead' || state === 'over' || state === 'captive';
   if (running) {
     fillControls();
     if (Online.code) Online.frame(dt); else step(dt);
@@ -1266,7 +1372,7 @@ function setTouchMode() {
 function bindTouch() {
   const cv = renderer.domElement, stick = $('stick'), knob = stick.firstElementChild, look = {};
   let stickId = null, sx = 0, sy = 0;
-  const live = () => state === 'playing' || state === 'dead';
+  const live = () => state === 'playing' || state === 'dead' || state === 'captive';
   const setStick = (dx, dy) => {
     const k = input.keys; k.KeyW = dy < -0.3; k.KeyS = dy > 0.3; k.KeyA = dx < -0.35; k.KeyD = dx > 0.35;
     knob.style.transform = `translate(${dx * 34}px,${dy * 34}px)`;
@@ -1309,7 +1415,8 @@ function bindTouch() {
   tap('tZoom', () => { if (state !== 'playing') return; input.zoom = !input.zoom; if (input.zoom) snapZoom(); });
   tap('tDive', diveKey);
   tap('tShop', () => toggleShop(true));
-  tap('tMap', () => toggleMap(true));
+  tap('tMap', () => { if (state === 'captive') skipRide(); else toggleMap(true); });
+  tap('tBail', bailKey);
   tap('tSwitch', switchVehicle);
   $('shopClose').onclick = () => toggleShop(false);
   if ((window.matchMedia && matchMedia('(pointer: coarse)').matches) || /[?&]touch\b/.test(location.search)) setTouchMode();
@@ -1325,14 +1432,16 @@ function bindInput() {
   addEventListener('mouseup', e => { if (touchMode && e.target.closest && e.target.closest('#touch')) return; if (e.button === 0) input.fire = false; if (e.button === 2) input.zoom = false; });
   addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('mousemove', e => {
-    if (state !== 'playing' && state !== 'dead') return;
+    if (state !== 'playing' && state !== 'dead' && state !== 'captive') return;
     const s = 0.0023 * (fov / 60);
     camYaw -= (e.movementX || 0) * s; camPitch = clamp(camPitch - (e.movementY || 0) * s, -1.3, 1.3);
   });
   addEventListener('keydown', e => {
     if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) switchVehicle(); return; }
     if (e.code === 'KeyB' && !e.repeat) { toggleShop(state !== 'shop'); return; }
+    if ((e.code === 'KeyM' || e.code === 'Enter') && state === 'captive' && !e.repeat) { skipRide(); return; }
     if (e.code === 'KeyM' && !e.repeat) { toggleMap(state !== 'map'); return; }
+    if (e.code === 'KeyX' && !e.repeat) { bailKey(); return; }
     if (e.code === 'Escape') { toggleShop(false); toggleMap(false); return; }
     if (e.code === 'Enter' && state === 'dead' && $('menu').classList.contains('on')) { deploy(lastBought); return; }
     if (e.code === 'KeyC' && !e.repeat) diveKey();
@@ -1352,8 +1461,9 @@ function init() {
   // ?join=CODE: the battle runs on the game server instead, and this page only shows it (net.js).
   const join = new URLSearchParams(location.search).get('join');
   Rules.tiers = Account.tiers;
-  me = addPlayer(ALLY, { name: 'You', tiers: Account.tiers });
+  me = addPlayer(ALLY, { name: 'You', tiers: Account.playTiers });
   wireOut();
+  if (!join) setForces(loadForces());
   if (join) { for (const p of POINTS) { p.isl = islandOf(p.x, p.z); p.y = p.sea ? 0 : terrainH(p.x, p.z); } menuTab = 'Play together'; }
   else setupTeams();
   Scenery.init(scene); initPoints();

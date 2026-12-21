@@ -521,7 +521,7 @@ const Hangar = {
   save() { try { localStorage.setItem(JET_KEY, JSON.stringify(this.list)); } catch (e) { } this.register(); },
   // put every design in DEFS and at the end of the Air shop (the old entries go first)
   register() {
-    for (const k of Object.keys(DEFS)) if (DEFS[k].custom) delete DEFS[k];
+    for (const k of Object.keys(DEFS)) if (DEFS[k].custom && /^cj/.test(k)) delete DEFS[k];
     SHOP.Air = SHOP.Air.filter(id => !/^cj/.test(id));
     if (!JETS_OK) return;
     for (const j of this.list) {

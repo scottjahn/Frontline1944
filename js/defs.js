@@ -203,6 +203,115 @@ mirror('me264', 'b52', 'Me 264 Amerika', { aiCost: 3200, max: 1, hp: 1500, alt: 
 mirror('freighter', 'liberty', 'Axis Freighter');
 mirror('mfp', 'lst', 'Marinefährprahm', { cargo: ['panzer4', 'panzer4', 'flakwagen', 'grenadier'] });
 
+// ---- more vehicles of every kind (each with its Axis counterpart)
+def('corsair', { tier: 2, name: 'F4U Corsair', team: ALLY, domain: 'air', role: 'fighter', model: 'fighter', big: 1.1, cost: 700, aiCost: 420,
+  hp: 190, speed: 132, turn: 1.55, radius: 7, crew: 1, camDist: 35, camH: 7, gear: 1.5, desc: 'Gull-winged fighter-bomber. Guns and a salvo of rockets.',
+  gun: { kind: 'bullet', dmg: 9, rate: 0.08, range: 540, vel: 680, spread: 0.011 },
+  alt: { kind: 'shell', dmg: 80, splash: 12, cd: 3.5, vel: 300, range: 620, salvo: 3, label: 'Rockets' } });
+def('p47', { tier: 3, name: 'P-47 Thunderbolt', team: ALLY, domain: 'air', role: 'fighter', model: 'fighter', big: 1.22, cost: 1200, aiCost: 650,
+  hp: 300, speed: 140, turn: 1.3, radius: 8, crew: 1, camDist: 37, camH: 8, gear: 1.6, desc: 'The Jug: a heavy, armoured fighter-bomber. Eight guns and two big bombs.',
+  gun: { kind: 'bullet', dmg: 11, rate: 0.06, range: 560, vel: 700, spread: 0.012 },
+  alt: { kind: 'bomb', dmg: 250, splash: 34, count: 2, cd: 8, label: 'Heavy bombs' } });
+def('catalina', { tier: 2, name: 'PBY Catalina', team: ALLY, domain: 'air', role: 'torpedo', model: 'bomber', big: 0.66, engines: 2, cost: 800, aiCost: 450,
+  hp: 320, speed: 86, turn: 0.85, radius: 10, crew: 8, camDist: 48, camH: 11, gear: 1.9, desc: 'Flying boat. Hunts ships and submarines with torpedoes; door gunners keep fighters off.',
+  gun: { kind: 'bullet', dmg: 6, rate: 0.11, range: 460, vel: 620, spread: 0.016 },
+  alt: { kind: 'torpedo', dmg: 400, splash: 12, cd: 9, label: 'Torpedo' }, aa: { dmg: 4, rate: 0.22, range: 300 } });
+def('kami', { tier: 2, name: 'Kamikaze Fighter', team: ALLY, domain: 'air', role: 'kamikaze', model: 'fighter', kami: 1, cost: 350, aiCost: 240,
+  hp: 100, speed: 150, turn: 1.7, radius: 7, crew: 1, camDist: 34, camH: 7, gear: 1.4, kamiDmg: 700, kamiSplash: 34,
+  desc: 'A flying bomb with a pilot. Dive it into a ship, tank or building and it blows up. Space gives a burst of speed.',
+  gun: { kind: 'bullet', dmg: 6, rate: 0.1, range: 480, vel: 640, spread: 0.014 }, alt: { kind: 'boost', cd: 7, label: 'Dive boost' } });
+def('h5', { tier: 1, name: 'Sikorsky H-5', team: ALLY, domain: 'air', heli: 1, role: 'heli', model: 'heli', big: 0.85, cost: 600, aiCost: 320, max: 2,
+  hp: 180, speed: 62, turn: 2.7, radius: 6, crew: 2, camDist: 28, camH: 8, desc: 'Light helicopter. Quick and nimble, with a machine gun and a few rockets.',
+  gun: { kind: 'bullet', dmg: 6, rate: 0.08, range: 440, vel: 640, spread: 0.015 },
+  alt: { kind: 'shell', dmg: 70, splash: 11, cd: 2.2, vel: 280, range: 480, label: 'Rockets' } });
+def('gunheli', { tier: 4, name: 'HRP Gunship', team: ALLY, domain: 'air', heli: 1, role: 'heli', model: 'heli', big: 1.35, cost: 1400, aiCost: 700, max: 2,
+  hp: 420, speed: 50, turn: 2.0, radius: 8, crew: 5, camDist: 36, camH: 10, desc: 'Heavy gunship helicopter. Door gunners shoot at aircraft on their own; heavy rockets for everything else.',
+  gun: { kind: 'bullet', dmg: 10, rate: 0.05, range: 500, vel: 680, spread: 0.012 },
+  alt: { kind: 'shell', dmg: 130, splash: 18, cd: 2.8, vel: 290, range: 560, label: 'Heavy rockets' }, aa: { dmg: 4, rate: 0.25, range: 280 } });
+def('stuart', { tier: 1, name: 'M5 Stuart', team: ALLY, domain: 'land', role: 'tank', model: 'tank', big: 0.82, cost: 500, aiCost: 280,
+  hp: 300, speed: 28, turn: 1.5, radius: 5, crew: 4, camDist: 22, camH: 7, centerY: 1.3, armor: 1, desc: 'Light tank. Fast, with a 37mm gun.',
+  gun: { kind: 'shell', dmg: 55, splash: 8, rate: 1.4, range: 400, vel: 330 } });
+def('hellcat', { tier: 3, name: 'M18 Hellcat', team: ALLY, domain: 'land', role: 'tank', model: 'tank', cost: 900, aiCost: 480,
+  hp: 360, speed: 31, turn: 1.4, radius: 6, crew: 5, camDist: 24, camH: 8, centerY: 1.5, armor: 1, desc: 'Tank destroyer. The fastest tracked vehicle of the war, with a hard-hitting 76mm gun.',
+  gun: { kind: 'shell', dmg: 125, splash: 10, rate: 2.2, range: 520, vel: 380 } });
+def('calliope', { tier: 4, name: 'T34 Calliope', team: ALLY, domain: 'land', role: 'tank', model: 'tank', big: 1.1, rack: 1, cost: 1300, aiCost: 700,
+  hp: 520, speed: 19, turn: 1.0, radius: 7, crew: 5, camDist: 26, camH: 9, centerY: 1.6, armor: 1, desc: 'A Sherman with a 60-tube rocket launcher on top. Space fires a barrage.',
+  gun: { kind: 'shell', dmg: 85, splash: 10, rate: 2.0, range: 430, vel: 330 },
+  alt: { kind: 'shell', dmg: 85, splash: 15, cd: 8, vel: 260, range: 640, salvo: 8, label: 'Rocket barrage' } });
+def('prisonvan', { tier: 1, name: 'Prison Van', team: ALLY, domain: 'land', role: 'prison', model: 'prisonvan', cost: 400, aiCost: 240, max: 3,
+  hp: 260, speed: 30, turn: 1.6, radius: 5, crew: 2, camDist: 20, camH: 7, centerY: 1.5, armor: 1,
+  desc: 'Unarmed. Drive into bailed-out enemy pilots and beaten squads to arrest them, then take them to your prison: $100 each.' });
+def('pbr', { tier: 1, name: 'Patrol Gunboat', team: ALLY, domain: 'sea', role: 'warship', model: 'ship', cost: 400, aiCost: 260,
+  hp: 240, speed: 44, turn: 1.1, radius: 4, len: 20, beam: 5, crew: 8, camDist: 40, camH: 12, centerY: 1.5, turrets: [1, 1], funnels: 1,
+  desc: 'Small, quick gunboat with twin machine guns and a mortar.',
+  gun: { kind: 'bullet', dmg: 7, rate: 0.06, range: 420, vel: 640, spread: 0.02 },
+  alt: { kind: 'shell', dmg: 70, splash: 12, cd: 4, vel: 240, range: 500, label: 'Mortar' } });
+def('fletcher', { tier: 2, name: 'USS Fletcher', team: ALLY, domain: 'sea', role: 'warship', model: 'ship', cost: 900, aiCost: 650, asw: 1,
+  hp: 900, speed: 29, turn: 0.6, radius: 8, len: 54, beam: 7, crew: 330, camDist: 72, camH: 22, centerY: 3, armor: 1, turrets: [2, 2], funnels: 2,
+  desc: 'Destroyer with five guns, ten torpedo tubes and depth charges.',
+  gun: { kind: 'shell', dmg: 60, splash: 10, rate: 0.9, range: 600, vel: 410 },
+  alt: { kind: 'torpedo', dmg: 400, splash: 12, cd: 7, label: 'Torpedo' }, aa: { dmg: 5, rate: 0.16, range: 360 } });
+def('casablanca', { tier: 3, name: 'USS Casablanca', team: ALLY, domain: 'sea', role: 'carrier', model: 'carrier', cost: 2200, aiCost: 1500, max: 1,
+  hp: 1800, speed: 19, turn: 0.36, radius: 13, len: 96, beam: 14, crew: 860, camDist: 130, camH: 40, centerY: 6, armor: 1,
+  desc: 'Escort carrier. A small flight deck that launches fighters (Space).',
+  gun: { kind: 'shell', dmg: 40, splash: 8, rate: 1.1, range: 560, vel: 400 },
+  alt: { kind: 'launch', cd: 34, label: 'Launch fighters' }, aa: { dmg: 6, rate: 0.1, range: 420 } });
+def('baltimore', { tier: 4, name: 'USS Baltimore', team: ALLY, domain: 'sea', role: 'warship', model: 'ship', cost: 3600, aiCost: 2400, max: 2,
+  hp: 2800, speed: 21, turn: 0.38, radius: 13, len: 92, beam: 12, crew: 1100, camDist: 118, camH: 34, centerY: 4.5, armor: 1, turrets: [2, 1], funnels: 2,
+  desc: 'Heavy cruiser. 8-inch guns and a thick AA screen.',
+  gun: { kind: 'shell', dmg: 150, splash: 18, rate: 1.3, range: 820, vel: 440 }, aa: { dmg: 8, rate: 0.09, range: 440 } });
+def('balao', { tier: 4, name: 'USS Balao', team: ALLY, domain: 'sea', role: 'sub', model: 'sub', sub: 1, diveDepth: 8, cost: 1700, aiCost: 900, max: 2,
+  hp: 720, speed: 23, turn: 0.55, radius: 5, len: 56, beam: 6.5, crew: 80, camDist: 66, camH: 18, centerY: 1, armor: 1,
+  desc: 'Deep-diving fleet submarine. Dive (C) to vanish; faster torpedo reloads.',
+  gun: { kind: 'shell', dmg: 55, splash: 9, rate: 1.4, range: 500, vel: 390 },
+  alt: { kind: 'torpedo', dmg: 480, splash: 12, cd: 4, label: 'Torpedo' } });
+// people out of their vehicles: a pilot who bailed out (or swam ashore), and the yellow life raft of a sunken ship
+def('pilot', { name: 'Downed Pilot', team: ALLY, domain: 'land', role: 'pilot', model: 'pilot', cost: 0, aiCost: 0,
+  hp: 30, speed: 5.5, turn: 3, radius: 1.3, crew: 1, camDist: 20, camH: 8, centerY: 1, gunLabel: 'Pistol', desc: 'On foot with a pistol.',
+  gun: { kind: 'bullet', dmg: 3, rate: 0.35, range: 160, vel: 420, spread: 0.035 } });
+def('raft', { name: 'Life Raft', team: ALLY, domain: 'sea', role: 'raft', model: 'raft', cost: 0, aiCost: 0,
+  hp: 45, speed: 5, turn: 1.4, radius: 2.4, len: 4.4, beam: 2.8, crew: 4, camDist: 16, camH: 6, centerY: 0.4, desc: 'A yellow life raft. Paddle to a friendly ship or to the shore.' });
+mirror('ta152', 'corsair', 'Ta 152');
+mirror('me262', 'p47', 'Me 262 Schwalbe', { twin: 1 });
+mirror('bv138', 'catalina', 'BV 138 Seedrache');
+mirror('kamiax', 'kami', 'Fi 103R Reichenberg');
+mirror('fl282', 'h5', 'Fl 282 Kolibri');
+mirror('fa284', 'gunheli', 'Fa 284 Gunship');
+mirror('panzer2', 'stuart', 'Panzer II');
+mirror('stug', 'hellcat', 'StuG III');
+mirror('panzerwerfer', 'calliope', 'Panzerwerfer 42');
+mirror('gefvan', 'prisonvan', 'Gefangenenwagen');
+mirror('rboot', 'pbr', 'R-Boot');
+mirror('narvik', 'fletcher', 'Narvik Destroyer');
+mirror('aquila', 'casablanca', 'Aquila Carrier');
+mirror('prinz', 'baltimore', 'Prinz Eugen');
+mirror('typexxi', 'balao', 'Type XXI U-Boat');
+mirror('axpilot', 'pilot', 'Downed Pilot');
+mirror('axraft', 'raft', 'Life Raft');
+// what the new vehicles are called (and look like) in the other theatres
+const MORE_NAMES = {
+  pac: { kami: 'Kamikaze Wildcat', ta152: 'N1K George', me262: 'J2M Raiden', bv138: 'H8K Emily', kamiax: 'A6M Zero Kamikaze', fl282: 'Kayaba Ka-2', fa284: 'Kayaba Ka-3 Gunship',
+    stuart: 'M3 Stuart', panzer2: 'Type 95 Ha-Go', stug: 'Type 1 Ho-Ni', panzerwerfer: 'Type 4 Rocket Tank', gefvan: 'Kempeitai Van',
+    rboot: 'Daihatsu Gunboat', narvik: 'Kagero Destroyer', aquila: 'Taiyo Escort Carrier', prinz: 'Myoko Cruiser', typexxi: 'I-201 Submarine' },
+  mod: { corsair: 'AV-8B Harrier II', ta152: 'J-31 Gyrfalcon', p47: 'F-15E Strike Eagle', me262: 'JH-7A Flying Leopard', catalina: 'P-3 Orion', bv138: 'Y-8Q Sub Hunter',
+    kami: 'Switchblade Drone', kamiax: 'Shahed Drone', h5: 'MH-6 Little Bird', fl282: 'Z-19 Scout Helicopter', gunheli: 'UH-60 Black Hawk', fa284: 'Z-20 Gunship',
+    stuart: 'M10 Booker', panzer2: 'ZTQ-15 Light Tank', hellcat: 'M1 Abrams SEPv3', stug: 'Type 15 Tank', calliope: 'M270 MLRS', panzerwerfer: 'PHL-03 MLRS',
+    prisonvan: 'MP Prison Truck', gefvan: 'PAP Prison Truck', pbr: 'Mark VI Gunboat', rboot: 'Type 022 Gunboat', fletcher: 'Arleigh Burke Flight III', narvik: 'Type 052DL Destroyer',
+    casablanca: 'USS America', aquila: 'Shandong Carrier', baltimore: 'Ticonderoga Flagship', prinz: 'Type 055A Cruiser', balao: 'Seawolf-class Sub', typexxi: 'Type 095 Sub' }
+};
+const MORE_LOOKS = { mod: {
+  corsair: { model: 'jet', speed: 140, alt: { kind: 'shell', dmg: 80, splash: 12, cd: 3.5, vel: 320, range: 650, salvo: 3, label: 'Rockets' } }, p47: { model: 'jet', twinTail: 1, big: 1.2, speed: 165 },
+  catalina: { model: 'jetliner', engines: 4, big: 0.7, speed: 120 }, kami: { model: 'flywing', big: 0.22, speed: 160 },
+  h5: { model: 'attackheli', big: 0.8, speed: 72 }, gunheli: { model: 'attackheli', big: 1.15, speed: 60 },
+  stuart: { model: 'moderntank', kind: 'ifv' }, hellcat: { model: 'moderntank', kind: 'mbt' }, calliope: { model: 'launcher', kind: 'himars' },
+  pbr: { modern: 1, turrets: [1, 0], vls: 0 }, fletcher: { modern: 1, turrets: [1, 0], vls: 3 }, casablanca: { modern: 1 }, baltimore: { modern: 1, turrets: [1, 1], vls: 5 }, balao: { modern: 1 } } };
+{
+  const th = TH.baseId || TH.id, nm = MORE_NAMES[th] || {}, lk = MORE_LOOKS[th] || {};
+  for (const k in nm) DEFS[k].name = nm[k];
+  for (const k in lk) for (const id of [k].concat(Object.keys(DEFS).filter(i => DEFS[i].base === k))) {
+    Object.assign(DEFS[id], lk[k]); if (/^(jet|attackheli)$/.test(DEFS[id].model)) DEFS[id].gunLabel = 'Cannon';
+  }
+}
 for (const k in TH.names) DEFS[k].name = TH.names[k];
 if (TH.looks) for (const k in TH.looks) { Object.assign(DEFS[k], TH.looks[k]); if (/^(jet|a10|attackheli)$/.test(DEFS[k].model)) DEFS[k].gunLabel = 'Cannon'; }
 if (TH.alts) for (const k in DEFS) { const l = TH.alts[k] || TH.alts[DEFS[k].base]; if (l && DEFS[k].alt) DEFS[k].alt = Object.assign({}, DEFS[k].alt, { label: l }); }
@@ -237,6 +346,56 @@ const SHOP = {
   Sea: ['liberty', 'lst', 'ward', 'pt', 'gato', 'atlanta', 'essex', 'iowa', 'arizona'],
   Buildings: ['house', 'factory', 'aagun']
 };
+// the new vehicles join the shop (after the one named) and the computer's rosters
+for (const [id, shop, after, ai] of [['kami', 'Air', 'spitfire', 1], ['h5', 'Air', 'avenger', 1], ['corsair', 'Air', 'mustang', 1], ['catalina', 'Air', 'avenger', 1], ['gunheli', 'Air', 'r4', 1],
+  ['p47', 'Air', 'p38', 1], ['prisonvan', 'Land', 'truck', 1], ['stuart', 'Land', 'jeep', 1], ['hellcat', 'Land', 'sherman', 1], ['calliope', 'Land', 'priest', 1],
+  ['pbr', 'Sea', 'pt', 1], ['fletcher', 'Sea', 'ward', 1], ['balao', 'Sea', 'gato', 1], ['casablanca', 'Sea', 'atlanta', 1], ['baltimore', 'Sea', 'casablanca', 1]]) {
+  const s = SHOP[shop], i = s.indexOf(after); s.splice(i < 0 ? s.length : i + 1, 0, id);
+  if (!ai) continue;
+  ROSTER[ALLY].push(id); const m = Object.values(DEFS).find(o => o.base === id); if (m) ROSTER[AXIS].push(m.id);
+}
+ROSTER[AXIS].push('kamiax');                       // the Axis fly more kamikazes
+def('prison', { name: 'Prison', domain: 'bld', model: 'prison', cost: 0, hp: 1600, radius: 13, centerY: 4, armor: 1, people: 4, job: 'guards', perHead: 0 });
+// ---- ordnance: what a plane can carry for Space, picked on the Deploy screen. Built from the plane's own weapon so
+// a heavy bomber's cluster bombs still outweigh a fighter's.
+const ORDNANCE = {
+  std: { label: 'Standard load', desc: 'What it normally carries.' },
+  cluster: { label: 'Cluster bombs', desc: 'Each bomb bursts open above the ground into a spray of bomblets.' },
+  heavy: { label: 'Blockbuster', desc: 'One enormous bomb with a giant blast. Slow to reload.' },
+  fire: { label: 'Firebombs', desc: 'Leave the ground burning for a while: anything in the fire keeps getting hurt.' },
+  guided: { label: 'Glide bombs', desc: 'Steer themselves onto the spot you were aiming at when you let go.' },
+  depth: { label: 'Depth charges', desc: 'Sink before they blow: they find submarines even when dived.' },
+  rockets: { label: 'Rocket salvo', desc: 'Six rockets fired straight ahead.' },
+  torpedo: { label: 'Torpedo', desc: 'Drop it low over the sea and it runs straight into ships.' },
+  aam: { label: 'Air-to-air missiles', desc: 'Homing missiles that chase enemy aircraft.' }
+};
+function ordnanceOpts(d) {
+  const a = d.alt;
+  if (!d || d.domain !== 'air' || !a || a.kind === 'launch' || a.kind === 'boost' || d.gunship || d.combo) return ['std'];
+  if (d.heli) return ['std', 'aam', 'depth', 'cluster', 'fire'];
+  if (a.kind === 'nuke') return ['std', 'heavy', 'cluster', 'fire'];
+  if (d.role === 'torpedo') return ['std', 'depth', 'rockets', 'cluster', 'guided'];
+  if (d.role === 'bomber') return ['std', 'cluster', 'heavy', 'fire', 'guided', 'depth', 'torpedo'];
+  return ['std', 'rockets', 'cluster', 'fire', 'guided', 'torpedo'].concat(a.kind === 'aam' ? ['heavy'] : ['aam']);
+}
+// the weapon a plane carries with ordnance `id` (null: its own)
+function makeOrdnance(d, id) {
+  if (!id || id === 'std' || !ORDNANCE[id] || !ordnanceOpts(d).includes(id)) return null;
+  const a = d.alt, n = a.kind === 'bomb' ? a.count || 1 : d.role === 'bomber' ? 4 : 2, cd = a.cd || 8;
+  const P = Math.min(2600, a.kind === 'bomb' || a.kind === 'nuke' ? Math.min(a.dmg, 600) * n : d.heli ? 260 : d.role === 'torpedo' ? 420 : 320);
+  const L = ORDNANCE[id].label;
+  switch (id) {
+    case 'cluster': { const k = Math.max(1, Math.round(n / 2)); return { kind: 'cluster', dmg: Math.round(P * 1.1 / (k * 8)), splash: 13, count: k, cd, label: L }; }
+    case 'heavy': return { kind: 'bomb', dmg: Math.round(P * 0.95), splash: Math.round(Math.min(90, (a.splash || 30) * 1.7)), count: 1, cd: cd * 1.5, big: 1, label: L };
+    case 'fire': return { kind: 'fire', dmg: Math.round(P * 0.55 / n), splash: 26, count: n, cd, label: L };
+    case 'guided': { const k = Math.min(2, n); return { kind: 'guided', dmg: Math.round(P * 0.75 / k), splash: 28, count: k, cd: cd * 1.2, label: L }; }
+    case 'depth': return { kind: 'depth', dmg: 260, splash: 28, count: Math.max(2, Math.min(6, n)), cd: 8, label: L };
+    case 'rockets': return { kind: 'shell', dmg: Math.round(Math.max(60, P * 0.13)), splash: 11, cd: 5, vel: 300, range: 650, salvo: 6, label: L };
+    case 'torpedo': return { kind: 'torpedo', dmg: 420, splash: 12, cd: 10, label: L };
+    case 'aam': return { kind: 'aam', dmg: 100, splash: 12, cd: 6, vel: 260, range: 1400, turn: 2.4, label: L };
+  }
+  return null;
+}
 // theatre tweaks to existing vehicles, then vehicles that exist only in this theatre (and their enemy counterparts)
 if (TH.tweaks) for (const k in TH.tweaks) Object.assign(DEFS[k], TH.tweaks[k]);
 if (TH.extras) for (const x of TH.extras) {
@@ -247,6 +406,6 @@ if (TH.extras) for (const x of TH.extras) {
   if (x.cn) { mirror(x.cn.id, x.id, x.cn.name, x.cn.o); ROSTER[AXIS].push(x.cn.id); }
 }
 const BRANCH = { air: 'Air', land: 'Land', sea: 'Sea' };
-const NONCOMBAT = { merchant: 1, cargo: 1, airlift: 1, lander: 1 };
+const NONCOMBAT = { merchant: 1, cargo: 1, airlift: 1, lander: 1, pilot: 1, raft: 1 };
 const INCOME_PERIOD = 5;
 const UNIT_CAP = 40;

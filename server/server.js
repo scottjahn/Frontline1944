@@ -50,7 +50,7 @@ function makeRoom(o, ready, fail) {
   const front = war ? o.front : map ? 'map-' + map.id : FRONTS.includes(o.front) ? o.front : 'eu';
   const seats = war ? Math.min(MAX_PLAYERS, +o.front.slice(3)) : MAX_PLAYERS;
   const t0 = Date.now();
-  const worker = new Worker(path.join(__dirname, 'battle.js'), { workerData: { root: ROOT, front: map ? map.base : front, map, mode, tiers: o.tiers || null, owners: Array.isArray(o.owners) ? o.owners : null, len: war ? +o.len || 10 : 0 } });
+  const worker = new Worker(path.join(__dirname, 'battle.js'), { workerData: { root: ROOT, front: map ? map.base : front, map, mode, tiers: o.tiers || null, owners: Array.isArray(o.owners) ? o.owners : null, len: war ? +o.len || 10 : 0, forces: o.forces && typeof o.forces === 'object' ? o.forces : null } });
   const room = { code, mode, seats, key: crypto.randomBytes(12).toString('hex'), worker, front, map, clients: new Map(), pending: new Map(), emptySince: Date.now(), overAt: 0, ok: false };
   rooms.set(code, room);
   worker.on('message', m => {

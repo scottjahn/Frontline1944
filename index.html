@@ -202,6 +202,22 @@
   .warN { display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap; }
   .warN span { font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--amber); margin-right:4px; }
   .warN .tab { flex:none; min-width:38px; padding:6px 10px; }
+  .card .load { display:flex; align-items:center; gap:6px; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#a9a58e; margin-top:2px; }
+  .card .load select, .grpick select { background:#141a12; color:#f4f1e2; border:1px solid var(--line); border-radius:3px; padding:4px 6px; font:inherit; font-size:12px; letter-spacing:0; text-transform:none; flex:1; min-width:0; }
+  #hangarKinds { margin-bottom:10px; } #hangarKinds .tab { text-transform:none; letter-spacing:.02em; font-size:13px; }
+  .grform { display:flex; flex-direction:column; gap:8px; overflow:auto; max-height:520px; }
+  .grform .k, .setupcols .k { font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:#a9a58e; display:flex; gap:6px; align-items:center; }
+  .grrow { display:flex; flex-wrap:wrap; gap:4px; align-items:center; } .grrow .tab { padding:4px 8px; font-size:11px; margin:0; text-transform:none; letter-spacing:0; }
+  .grrow .lbl { font-size:11px; color:#a9a58e; margin-right:4px; }
+  .grname, .grpick { display:flex; flex-direction:column; gap:3px; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#a9a58e; }
+  .grname input { background:#141a12; color:#f4f1e2; border:1px solid var(--line); border-radius:3px; padding:6px; font:inherit; font-size:13px; letter-spacing:0; text-transform:none; }
+  .grstats { font-size:12px; color:#cfcab4; line-height:1.45; } .grwarn { color:#ffb070; margin-top:4px; }
+  .grbtns { display:flex; gap:6px; flex-wrap:wrap; } .grbtns .btn { padding:8px 12px; font-size:12px; }
+  .setupcols { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; margin-bottom:10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; }
+  .chip { background:rgba(16,20,16,.6); color:#8c8a78; border:1px solid var(--line); border-radius:12px; padding:3px 9px; font:inherit; font-size:11px; cursor:pointer; text-decoration:line-through; }
+  .chip.on { color:#f4f1e2; background:rgba(80,110,60,.55); border-color:rgba(160,200,120,.6); text-decoration:none; }
+  .chip.all { text-decoration:none; padding:1px 7px; font-size:9px; letter-spacing:.08em; text-transform:uppercase; }
   #scores { margin-top:8px; display:grid; grid-template-columns:10px 1fr auto; gap:3px 7px; align-items:center; font-size:12px; font-variant-numeric:tabular-nums; }
   #scores i { width:10px; height:10px; border-radius:2px; border:1px solid rgba(0,0,0,.6); }
   #scores span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#d8d4c2; }
@@ -269,6 +285,8 @@
   #touch.heli #tUp, #touch.heli #tDown, #touch.sub #tDive { display:flex !important; }
   #touch.heli.sub #tDive { right:calc(174px + env(safe-area-inset-right)); bottom:calc(142px + env(safe-area-inset-bottom)); }   /* gunship: Up and the pilot/gunner switch both show */
   #touch.noalt #tAlt { display:none; }
+  #tBail { display:none; left:calc(30px + env(safe-area-inset-left)); top:calc(170px + env(safe-area-inset-top)); width:70px; height:34px; border-radius:17px !important; font-size:11px !important; border-color:rgba(255,120,40,.85) !important; color:#ffb080 !important; }
+  #touch.air #tBail { display:flex; }
   #tShop, #tSwitch, #tMap { top:calc(110px + env(safe-area-inset-top)); width:44px; height:30px; border-radius:15px !important; font-size:10px !important; }
   #tShop { right:calc(6px + env(safe-area-inset-right)); }
   #tSwitch { right:calc(54px + env(safe-area-inset-right)); }
@@ -312,6 +330,7 @@
     <kbd>Mouse</kbd> aim &nbsp; <kbd>LMB</kbd> fire &nbsp; <kbd>RMB</kbd> zoom on enemy<br>
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive / throttle &nbsp; <kbd>Space</kbd> bombs · torpedo · rockets<br>
     <kbd>Q</kbd><kbd>E</kbd> helicopter down / up &nbsp; <kbd>C</kbd> submarine dive / surface, gunship pilot / gunner<br>
+    <kbd>X</kbd> bail out of a plane &nbsp; <kbd>C</kbd> cast off strapped-on planes &nbsp; <kbd>Enter</kbd> skip a prison ride<br>
     <kbd>B</kbd> quartermaster &nbsp; <kbd>M</kbd> campaign map &nbsp; <kbd>Tab</kbd> switch vehicle
   </div>
   <div class="hud" id="banner"></div>
@@ -328,6 +347,7 @@
   <button id="tDive">Dive</button>
   <button id="tAlt">Bomb</button>
   <button id="tFire">Fire</button>
+  <button id="tBail">Bail out</button>
 </div>
 
 <div class="screen on" id="menu">
@@ -342,7 +362,10 @@
     <div class="cards" id="starters"></div>
     <div id="armory"></div>
     <div id="online"></div>
+    <div class="tabs" id="hangarKinds" style="display:none"></div>
     <div id="hangar" style="display:none"></div>
+    <div id="garage" style="display:none"></div>
+    <div id="setup" style="display:none"></div>
     <div class="row" id="menuBtns"></div>
     <div class="help">
       <span id="helpCampaign"></span>
@@ -383,6 +406,7 @@
 <script src="js/theatres.js"></script>
 <script src="js/defs.js"></script>
 <script src="js/customjets.js"></script>
+<script src="js/garage.js"></script>
 <script src="js/account.js"></script>
 <script src="js/world.js"></script>
 <script src="js/sim.js"></script>

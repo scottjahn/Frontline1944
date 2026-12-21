@@ -49,7 +49,7 @@ const Online = {
     this.status = 'Starting a battle on the server…'; renderMenu();
     const ffa = mode === 'ffa';
     this.connect(addr, ws => ws.send(JSON.stringify({ t: 'host', mode, code, front: ffa ? 'war' + o.armies : TH.custom ? TH.baseId : TH.id, map: ffa ? null : TH.custom || null,
-      tiers: Account.tiers, owners: ffa || WAR ? null : POINTS.map(p => p.owner), len: ffa ? o.len : 0 })),
+      tiers: Account.tiers, forces: typeof loadForces === 'function' ? loadForces() : null, owners: ffa || WAR ? null : POINTS.map(p => p.owner), len: ffa ? o.len : 0 })),
       (m, ws) => {
         if (m.t === 'hosted') { ws.close(); sessionStorage.setItem(HOSTKEY_KEY, m.key); if (TH.custom) sessionStorage.setItem(NETMAP_KEY, JSON.stringify(TH.custom)); this.go(m.front, m.code); }
         else if (m.t === 'error') { ws.close(); this.fail(m.text); }
@@ -167,7 +167,9 @@ const Online = {
       case 'died': Out.died(me, { id: e[1] }); break;
       case 'clear': Out.clearWreck(e[1]); break;
       case 'hurt': Out.hurt(me); break;
-      case 'control': { const u = this.mirror.get(e[1]); if (u) { me.unit = u; Out.control(me, u); } break; }
+      case 'control': { const u = this.mirror.get(e[1]); if (u) { me.unit = u; if (this.load && this.load.id === u.def.id) u.altW = makeOrdnance(u.def, this.load.load); Out.control(me, u); } break; }
+      case 'captive': Out.captive(me, this.mirror.get(e[1]) || e[1]); break;
+      case 'freed': Out.freed(me, e[1]); break;
       case 'over': this.on = false; Out.over(e[1] < 0 ? undefined : e[1]); break;
       case 'season': Out.season(World.info); break;
     }

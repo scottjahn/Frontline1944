@@ -244,7 +244,10 @@ function mTank(team, d) {
   bx(vp(g, 'deck'), 2.6, 0.3, 1.6, body, 0, 1.6, -2);
   const t = new THREE.Group(); t.position.set(0, 1.55, 0.2); g.add(t);
   bx(t, 2.3, 0.95, 2.7, body, 0, 0.47, 0);
-  cyl(vp(g, 'gun', t), 0.17, 0.17, 4.2, dark, 0, 0.5, 3.2);
+  const bl = d.barrel || 4.2, br = d.barrelR || 0.17;
+  cyl(vp(g, 'gun', t), br, br, bl, dark, 0, 0.5, 1.1 + bl / 2);
+  if (d.rack) { const rk = bx(t, 2.6, 1.0, 1.6, dark, 0, 1.75, 0.2); for (let i = 0; i < 4; i++) for (let k = 0; k < 2; k++) cyl(t, 0.12, 0.12, 1.7, mat(0x4a4a40), -0.9 + i * 0.6, 1.5 + k * 0.5, 0.25); rk.rotation.x = -0.12; }
+  if (d.aaMount) for (const x of [-0.35, 0.35]) { const b = cyl(t, 0.06, 0.06, 1.8, dark, x, 1.35, 0.4); b.rotation.x = -0.7; }
   bx(t, 0.9, 0.16, 0.9, tm, 0, 1.0, -0.5);
   cyl(vp(g, 'gun', t), 0.3, 0.3, 0.5, dark, 0, 0.5, 1.35); cyl(vp(g, 'hatch', t), 0.35, 0.35, 0.25, dark, 0.55, 1.0, 0.4, 'y'); g.userData.turrets = [t];
   if (d.big) g.scale.setScalar(d.big);
@@ -407,7 +410,7 @@ function mDock(team) {
   for (let i = 0; i < 4; i++) bx(g, 3, 3, 3, mat([0x8a5a2b, 0x5c7a3a, 0x7a3a2e, 0x8a7a4a][i]), -3 + (i % 2) * 3.2, 6.5, 14 + Math.floor(i / 2) * 3.4);
   g.userData.teamMat = tm; return g;
 }
-function mHeli(team) {
+function mHeli(team, d) {
   const g = new THREE.Group(), tm = teamMat(team);
   const body = airSkin(team, 6), dark = mat(0x2a2a2a);
   const c = part(g, new THREE.SphereGeometry(1.4, 8, 6), GLASS, 0, 0, 1.6); c.scale.set(1, 1, 1.3);
@@ -426,7 +429,81 @@ function mHeli(team) {
   }
   bx(g, 2.25, 0.5, 3.02, tm, 0, 0.6, -0.6);
   decal(g, team, 1.1, 1.12, -0.35, -0.6, 'right'); decal(g, team, 1.1, -1.12, -0.35, -0.6, 'left');
+  if (d && d.big) g.scale.setScalar(d.big);
   g.userData.teamMat = tm; return g;
+}
+// a downed pilot: one figure (the parachute is added by game.js while u.chute > 0)
+function mPilot(team) {
+  const g = new THREE.Group(), tm = teamMat(team);
+  const f = figure(team === ALLY ? 0x6b5a3a : 0x5a5f52); f.position.y = 0.75; g.add(f);
+  bx(g, 0.55, 0.3, 0.45, mat(0x4a3a24), 0, 1.1, -0.3);                      // the chute pack
+  bx(g, 0.52, 0.12, 0.42, tm, 0, 1.45, 0);
+  g.scale.setScalar(1.6); g.userData.teamMat = tm; return g;
+}
+// a yellow life raft with a survivor or two in it
+function mRaft(team) {
+  const g = new THREE.Group(), tm = teamMat(team), yel = mat(0xf2c200), dark = mat(0x8a6a00);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.4, 0.42, 6, 14), yel); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 1.55, 1); ring.position.y = 0.4; g.add(ring);
+  bx(g, 2.2, 0.15, 3.6, dark, 0, 0.1, 0);
+  for (const z of [0.7, -0.8]) { const f = figure(team === ALLY ? 0x6b5a3a : 0x5a5f52); f.position.set(0, 0.7, z); f.scale.setScalar(0.85); g.add(f); }
+  const oar = bx(g, 0.1, 0.1, 2.6, dark, 1.3, 0.9, 0.6); oar.rotation.z = 0.5;
+  bx(g, 0.05, 0.8, 0.6, tm, 0, 1.6, -1.7);
+  g.userData.teamMat = tm; return g;
+}
+// a prison van: a truck with a steel cage on the back
+function mPrisonVan(team) {
+  const g = new THREE.Group(), tm = teamMat(team);
+  const body = mat(team === ALLY ? 0x3f4a5a : 0x3a3a3a), dark = mat(0x1c1c1c), bars = mat(0x8a8f94);
+  bx(g, 2.5, 0.6, 6.8, dark, 0, 0.95, 0);
+  bx(g, 2.5, 1.7, 1.7, body, 0, 2.1, 1.7);
+  bx(vp(g, 'cab'), 2.2, 1.0, 1.4, body, 0, 1.75, 3.1);
+  bx(g, 2.3, 0.7, 0.1, GLASS, 0, 2.5, 2.57);
+  const cv = vp(g, 'cover');
+  bx(cv, 2.6, 0.15, 4.2, body, 0, 3.4, -1.4);
+  for (const x of [-1.25, 1.25]) for (let i = 0; i < 7; i++) bx(cv, 0.1, 2.1, 0.1, bars, x, 2.3, -3.3 + i * 0.63);
+  for (let i = 0; i < 5; i++) bx(cv, 0.1, 2.1, 0.1, bars, -1 + i * 0.5, 2.3, -3.45);
+  bx(g, 2.7, 0.35, 0.3, mat(0xb0281e), 0, 3.15, 2.55);                       // a red stripe/light bar
+  bx(g, 0.5, 0.25, 0.4, mat(0x2a5ad0), 0, 3.1, 2.0);
+  decal(g, team, 0.8, 1.26, 2.0, 1.7, 'right'); decal(g, team, 0.8, -1.26, 2.0, 1.7, 'left');
+  for (const z of [2.6, -1.2, -2.6]) for (const x of [-1.3, 1.3]) cyl(vp(g, wheelKey(x, z)), 0.6, 0.6, 0.5, dark, x, 0.6, z, 'x');
+  g.userData.teamMat = tm; return g;
+}
+// a prison camp: a walled yard, a cell block and a guard tower
+function mPrison(team) {
+  const g = new THREE.Group(), tm = teamMat(team);
+  const wall = mat(0x8a8478), dark = mat(0x3a3a36), wire = mat(0x5a5a52), roof = mat(0x5b4a3c);
+  const W = 22;
+  for (const s of [1, -1]) { bx(g, W, 4, 0.8, wall, 0, 2, s * W / 2); bx(g, 0.8, 4, W, wall, s * W / 2, 2, 0); }
+  for (const s of [1, -1]) { bx(g, W, 0.12, 0.12, wire, 0, 4.6, s * W / 2); bx(g, 0.12, 0.12, W, wire, s * W / 2, 4.6, 0); }
+  bx(g, 4, 3.4, 0.9, dark, 0, 1.7, W / 2 + 0.05);                         // the gate
+  bx(g, 12, 4.5, 6, wall, -3, 2.25, -5);                                   // the cell block
+  bx(g, 12.4, 0.5, 6.4, roof, -3, 4.7, -5);
+  for (let i = 0; i < 5; i++) for (const s of [0, 1]) bx(g, 0.1, 1, 0.1, dark, -7.5 + i * 2.2 + s * 0.3, 3, -1.95);
+  const tw = new THREE.Group(); tw.position.set(W / 2 - 1.5, 0, W / 2 - 1.5); g.add(tw);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) bx(tw, 0.3, 9, 0.3, roof, x, 4.5, z);
+  bx(tw, 3, 0.3, 3, roof, 0, 9, 0); bx(tw, 3, 1, 0.15, roof, 0, 9.6, 1.45); bx(tw, 3.4, 0.3, 3.4, dark, 0, 11.6, 0);
+  bx(tw, 0.1, 2.4, 0.1, dark, 1.6, 10.4, 1.6); bx(tw, 0.1, 2.4, 0.1, dark, -1.6, 10.4, -1.6);
+  bx(g, 0.12, 6, 0.12, dark, -W / 2 + 1, 7, W / 2 - 1); bx(g, 0.1, 1.4, 2.2, tm, -W / 2 + 1, 9.2, W / 2 - 2.2);
+  g.userData.teamMat = tm; return g;
+}
+// planes strapped together in the Hangar: a carrier plane with others mounted on top, under the belly or on the wings
+function mCombo(team, d) {
+  const g = new THREE.Group(), c = d.combo, base = DEFS[c.base] ? buildModel(DEFS[c.base], team) : new THREE.Group();
+  g.add(base); g.userData.teamMat = base.userData.teamMat;
+  if (base.userData.rotor) g.userData.rotor = base.userData.rotor;
+  const bb = new THREE.Box3().setFromObject(base);
+  for (const r of c.riders || []) {
+    const rd = DEFS[r.id]; if (!rd) continue;
+    const m = buildModel(rd, team); m.scale.multiplyScalar(r.scale || 0.8);
+    const rb = new THREE.Box3().setFromObject(m), rh = (rb.max.y - rb.min.y), rw = (rb.max.x - rb.min.x);
+    if (r.at === 'top') m.position.set(0, bb.max.y + rh * 0.5 - 0.3, 0);
+    else if (r.at === 'belly') m.position.set(0, bb.min.y - rh * 0.5 + 0.3, 0);
+    else { const s = r.at === 'left' ? 1 : -1; m.position.set(s * (bb.max.x * 0.55 + rw * 0.3), bb.min.y - rh * 0.2, -0.5); }
+    m.traverse(o => { if (o.material === PROP) o.visible = false; });
+    g.add(m);
+    for (const s of [1, -1]) bx(g, 0.15, Math.abs(m.position.y) + 0.4, 0.15, mat(0x30302c), m.position.x * 0.5 + s * 0.6, m.position.y / 2, s * 1.2);
+  }
+  return g;
 }
 function mTruck(team) {
   const g = new THREE.Group(), tm = teamMat(team);
@@ -1396,7 +1473,12 @@ function buildBase(d, team) {
     case 'humvee': return mHumvee(team, d);
     case 'stryker': return mStryker(team, d);
     case 'bomber': return mBomber(team, d);
-    case 'heli': return mHeli(team);
+    case 'heli': return mHeli(team, d);
+    case 'pilot': return mPilot(team);
+    case 'raft': return mRaft(team);
+    case 'prisonvan': return mPrisonVan(team);
+    case 'prison': return mPrison(team);
+    case 'combo': return mCombo(team, d);
     case 'truck': return mTruck(team);
     case 'jeep': return mJeep(team);
     case 'sub': return mSub(team, d);

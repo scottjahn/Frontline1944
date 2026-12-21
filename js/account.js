@@ -25,7 +25,9 @@ const Account = {
   get tiers() { return DEBUG ? DEBUG_TIERS : this.data.tiers; },
   tier(branch) { return this.tiers[branch] || 1; },
   // a vehicle is usable once its branch has reached the vehicle's tier
-  has(id) { const d = DEFS[id]; return !!d && (d.tier || 1) <= this.tier(d.domain); },
+  has(id) { const d = DEFS[id]; return !!d && (d.domain === 'air' || (d.tier || 1) <= this.tier(d.domain)); },   // any aircraft is free to fly
+  // the tiers you may deploy in: every aircraft, and the ground and sea tiers you have unlocked
+  playTiers: { get air() { return MAX_TIER; }, get land() { return Account.tier('land'); }, get sea() { return Account.tier('sea'); } },
   nextPrice(branch) { const t = this.tier(branch); return t >= MAX_TIER ? 0 : TIER_PRICE[t + 1]; },
   unlock(branch) {
     const p = this.nextPrice(branch);

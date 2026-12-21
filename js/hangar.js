@@ -95,7 +95,7 @@ function renderHangar() {
     c.onclick = () => { hgMark(); j.stealth = v; renderHangar(); };
   }
   // save, fly, delete
-  const s = jetStats(j), have = Account.tier('air') >= s.tier, bad = s.checks.find(c => !c.ok);
+  const s = jetStats(j), have = true, bad = s.checks.find(c => !c.ok);
   const row = el('div', 'row hgbtns', main);
   const btn = (label, alt, fn, on) => { const b = el('button', 'btn' + (alt ? ' alt' : ''), row, label); b.onclick = fn; b.disabled = on === false; return b; };
   const full = !saved && Hangar.list.length >= JET_MAX;
@@ -276,7 +276,7 @@ function hgNudge(p, how, v) {
 }
 // how the jet flies, and what's stopping it
 function hgStats(box) {
-  const j = HG.draft, s = jetStats(j), el = hgEl, have = Account.tier('air') >= s.tier;
+  const j = HG.draft, s = jetStats(j), el = hgEl, have = true;
   const t = el('div', 'hgtier ' + (s.ok && have ? 'ok' : 'lock'), box);
   el('b', '', t, 'Tier ' + s.tier);
   el('span', '', t, `${s.pts} design points · ${j.parts.length} of ${JET_PARTS_MAX} parts` + (s.ok ? have ? ' · ready to fly' : ` · unlock Air tier ${s.tier} to fly it` : ''));

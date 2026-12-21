@@ -5,7 +5,7 @@
 'use strict';
 const { parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), vm = require('vm');
-const { root, front, map, tiers, owners, mode, len } = workerData;
+const { root, front, map, tiers, owners, mode, len, forces } = workerData;
 
 globalThis.FRONTLINE_FRONT = front; globalThis.FRONTLINE_MAP = map;
 for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
@@ -13,7 +13,7 @@ for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'j
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, 'room.js'), 'utf8'), { filename: 'server/room.js' });
 const B = vm.runInThisContext('({ step, Net })');
 B.Net.mode = mode === 'pvp' || mode === 'ffa' ? mode : 'coop';
-B.Net.setup({ tiers, owners, len });
+B.Net.setup({ tiers, owners, len, forces });
 
 const TICK = 1 / 30, SNAP_EVERY = 2, clients = new Map();     // connection id -> player
 let tick = 0, overSent = false;

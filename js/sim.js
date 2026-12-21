@@ -13,7 +13,14 @@ const plots = TEAMS.map(() => []);
 // Warlords: each army's score, and headquarters waiting to be rebuilt
 const Score = TEAMS.map(() => 0), hqRebuild = [];
 // the tiers both armies may field (single player: the tiers the player has unlocked)
-const Rules = { tiers: { air: 1, land: 1, sea: 1 } };
+const Rules = { tiers: { air: 1, land: 1, sea: 1 }, forces: null };
+// wrecks that blow up a while after they were destroyed, and ground left burning by firebombs
+const blasts = [], fires = [];
+let fireT = 0;
+// people out of their vehicles: the computer leaves them alone (and the wreck blasts do too)
+const PERSON = { pilot: 1, raft: 1 };
+// buildings that come back a minute after they fall (a side's prison)
+const rebuilds = [];
 const V = () => new THREE.Vector3();
 const T1 = V(), T2 = V(), T3 = V(), TA = V(), TB = V(), TC = V();
 
@@ -30,7 +37,8 @@ const Out = {
   fx(pos, color, s0, s1, life, rise, op) { }, sfx(type, pos) { }, nuke(pos) { },
   msg(team, text, cls) { }, tell(pl, text, cls) { }, banner(team, title, sub) { },
   killed(u) { }, died(pl, u) { }, clearWreck(id) { }, hurt(pl) { }, control(pl, u) { },
-  over(winner) { }, season(info) { }
+  over(winner) { }, season(info) { },
+  captive(pl, van) { }, freed(pl, how) { }
 };
 World.onSeason = s => Out.season(s);
 function fx(pos, color, s0, s1, life, rise, op) { Out.fx(pos, color, s0, s1, life, rise, op); }
@@ -82,6 +90,7 @@ function spawn(id, team, x, z, o) {
     dive: 0, diveT: 0, cdDC: rnd(0, 2), takeoff: false, hv: V(), mine: false, cargo: null, chute: 0
   };
   u.aimYaw = u.yaw;
+  if (d.role === 'bomber' && d.alt && d.alt.kind === 'bomb' && Math.random() < 0.25) u.altW = makeOrdnance(d, ['cluster', 'fire', 'heavy'][Math.floor(Math.random() * 3)]);
   if (d.domain === 'air') { u.pos.set(x, o.alt || 140, z); u.speed = d.speed; }
   else if (d.domain === 'sea') u.pos.set(x, World.water, z);
   else u.pos.set(x, d.model === 'seafort' ? 0 : terrainH(x, z), z);
@@ -370,10 +379,10 @@ function requisition(id, team) {
   if (WAR) return spawnAt(id, team);
   if (d.domain !== 'land' || d.role === 'cargo') return spawnAt(id, team);
   const landers = units.filter(u => u.team === team && u.def.role === 'lander').length;
-  if (team === AXIS && invasionOpen() && landers < 2 && Math.random() < 0.3) return ferry([id, 'grenadier']);        // invade the Allied homeland
+  if (team === AXIS && invasionOpen() && landers < 2 && Math.random() < 0.3) return ferry([id].concat(allowed('grenadier', team) ? ['grenadier'] : []));        // invade the Allied homeland
   if (team === ALLY && engThreat() && Math.random() < 0.45) return spawnAt(id, team, -1);                           // home forces turn out to meet them
   if (Math.random() < 0.3 && !landers)
-    return sealift(team, [id].concat(KIT[team] === ALLY ? ['troops', 'jeep'] : ['grenadier', 'kubel']));
+    return sealift(team, [id].concat((KIT[team] === ALLY ? ['troops', 'jeep'] : ['grenadier', 'kubel']).filter(i => allowed(i, team))));
   return airlift(team, [id]);
 }
 
@@ -384,6 +393,7 @@ function requisition(id, team) {
 // (the stick can slow that but not stop it), can't climb, sinks, and has half its agility left; a fire below 45% costs engine power. Repairs above 85% put it right.
 function airHurt(u) {
   const f = u.hp / u.maxHp, s = u.id % 2 ? 1 : -1, d = u.def, h = HURT;
+  if (u.doomed) { h.turn = u.ctrl ? 0.6 : 0.3; h.power = 0.95; h.pull = s * 0.22; h.sink = 0.16; h.climb = -0.12; return h; }   // going down in flames
   if (d.heli || !u.maxHp) { h.turn = h.power = 1; h.pull = h.sink = 0; h.climb = 9; return h; }
   if (d.cj) {                                       // a jet built in the Hangar loses whole parts instead (jetHit in customjets.js)
     if (f > 0.85 && u.cjLost && u.cjLost.length) { u.cjLost = []; u.cjFly = null; u.cjHits = 0; tellU(u, 'Repaired: every part is back on.', 'good'); }
@@ -417,6 +427,7 @@ const VEH_PARTS = {
   tank: () => [['trackL', 'track', 'left track', 1], ['trackR', 'track', 'right track', -1], ['gun', 'gun', 'gun barrel'], ['deck', 'engine', 'engine deck'], ['hatch', 'none', "commander's hatch"]],
   halftrack: () => [['trackL', 'track', 'left track', 1], ['trackR', 'track', 'right track', -1], ['wheelL', 'wheel', 'left front wheel', 1], ['wheelR', 'wheel', 'right front wheel', -1], ['guns', 'aa', 'quad guns'], ['cab', 'engine', 'cab']],
   truck: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheels', 1], ['wheelBR', 'wheel', 'right rear wheels', -1], ['cab', 'engine', 'bonnet'], ['cover', 'none', 'canvas cover']],
+  prisonvan: () => VEH_PARTS.truck(),
   jeep: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheel', 1], ['wheelBR', 'wheel', 'right rear wheel', -1], ['gun', 'gun', 'machine gun'], ['screen', 'none', 'windscreen']],
   humvee: () => [['wheelFL', 'wheel', 'left front wheel', 1], ['wheelFR', 'wheel', 'right front wheel', -1], ['wheelBL', 'wheel', 'left rear wheel', 1], ['wheelBR', 'wheel', 'right rear wheel', -1], ['gun', 'gun', 'roof gun'], ['hood', 'engine', 'bonnet']],
   stryker: () => [['wheelFL', 'wheel', 'left front wheels', 1], ['wheelFR', 'wheel', 'right front wheels', -1], ['wheelBL', 'wheel', 'left rear wheels', 1], ['wheelBR', 'wheel', 'right rear wheels', -1], ['podL', 'aa', 'left missile pod', 1], ['podR', 'aa', 'right missile pod', -1], ['radar', 'aa', 'radar'], ['gun', 'gun', 'cannon']],
@@ -515,13 +526,17 @@ function moveAir(u, dt) {
   let tr = clamp(-dy * 1.6, -1.25, 1.25) - (dw ? dw * 0.9 : u.dmgA ? u.dmgA * 0.15 : 0) - (d.cj ? hurt.pull * 2 : 0);   // a Hangar jet leans into its pull
   if (dw) tr = dw > 0 ? Math.min(tr, -0.5) : Math.max(tr, 0.5);     // the good wing lifts: it always leans toward the missing one
   u.roll += (tr - u.roll) * Math.min(1, dt * 4);
-  u.speed += (d.speed * u.throttleT * hurt.power - u.speed) * Math.min(1, dt * 0.8);
+  u.speed += (d.speed * u.throttleT * hurt.power * (u.boostT > time ? 1.7 : 1) - u.speed) * Math.min(1, dt * (u.boostT > time ? 2 : 0.8));
   fwd(u.yaw, u.pitch, T3); u.pos.addScaledVector(T3, u.speed * dt);
   if (dw) u.pos.y -= 5 * dt;                         // the lift that went with the wing
-  if (u.pos.y < ground(u.pos.x, u.pos.z) + 1.2) { tellU(u, 'You flew into the ' + (terrainH(u.pos.x, u.pos.z) > World.water ? 'ground' : 'sea') + '.', 'bad'); kill(u, null, null); }
+  if (u.pos.y < ground(u.pos.x, u.pos.z) + 1.2) {
+    if (d.kami || u.doomed) { crashBlast(u, null); return; }
+    tellU(u, 'You flew into the ' + (terrainH(u.pos.x, u.pos.z) > World.water ? 'ground' : 'sea') + '.', 'bad'); kill(u, null, null);
+  }
 }
 function moveHeli(u, dt) {
   const d = u.def, k = Math.min(1, dt * 1.6);
+  if (u.doomed) { u.hv.y = -14; u.aimYaw = u.yaw + 2; if (u.pos.y < ground(u.pos.x, u.pos.z) + 2.6) { crashBlast(u, null); return; } }
   u.vel.x += (u.hv.x - u.vel.x) * k; u.vel.z += (u.hv.z - u.vel.z) * k; u.vel.y += (u.hv.y - u.vel.y) * Math.min(1, dt * 2.2);
   u.pos.addScaledVector(u.vel, dt);
   u.pos.x = clamp(u.pos.x, -MAP.x - 100, MAP.x + 100); u.pos.z = clamp(u.pos.z, -MAP.z - 100, MAP.z + 100);
@@ -535,15 +550,18 @@ function moveHeli(u, dt) {
 }
 function moveLand(u, dt) {
   const d = u.def;
-  if (u.chute > 0) {                   // still under the parachute
-    u.chute = Math.max(0, u.chute - 26 * dt); u.pos.y = terrainH(u.pos.x, u.pos.z) + u.chute; u.speed = 0;
+  if (u.chute > 0) {                   // still under the parachute (a pilot drifts down slower, and can land in the sea)
+    const pil = d.role === 'pilot', base = pil ? ground(u.pos.x, u.pos.z) : terrainH(u.pos.x, u.pos.z);
+    u.chute = Math.max(0, u.chute - (pil ? 9 : 26) * dt); u.pos.y = base + u.chute; u.speed = 0;
+    if (pil) { u.pos.x += u.drift ? u.drift.x * dt : 0; u.pos.z += u.drift ? u.drift.z * dt : 0; }
+    if (pil && !u.chute && terrainH(u.pos.x, u.pos.z) < World.water - 0.5) toRaft(u);
     return;
   }
   const hurt = vehHurt(u);                       // parts blown off: a lost track crawls and drags to its side
   u.yaw += u.turnIn * d.turn * hurt.turn * dt + hurt.pull * dt * clamp(u.speed / (d.speed * 0.3 || 1), -1, 1);
   const here = terrainH(u.pos.x, u.pos.z), wet = here < World.water;
   u.cover = forestAt(u.pos.x, u.pos.z);         // woods and mountains are slow going
-  const want = u.throttle * d.speed * hurt.speed * (u.throttle < 0 ? 0.5 : 1) * (wet ? 0.45 : 1) * (1 - 0.35 * Math.min(1, u.cover)) * (1 - 0.45 * roughAt(u.pos.x, u.pos.z));
+  const want = u.throttle * d.speed * (u.siren ? 1.5 : 1) * hurt.speed * (u.throttle < 0 ? 0.5 : 1) * (wet ? 0.45 : 1) * (1 - 0.35 * Math.min(1, u.cover)) * (1 - 0.45 * roughAt(u.pos.x, u.pos.z));
   u.speed += (want - u.speed) * Math.min(1, dt * 3);
   const nx = clamp(u.pos.x + Math.sin(u.yaw) * u.speed * dt, -MAP.x, MAP.x), nz = clamp(u.pos.z + Math.cos(u.yaw) * u.speed * dt, -MAP.z, MAP.z);
   const nh = terrainH(nx, nz);
@@ -596,8 +614,11 @@ function ctlLock(u) {
   const t = u.ctrl && u.ctrl.ctl.lock;
   return t && !t.dead && t.team !== u.team && t.def.domain === 'air' ? t : null;
 }
+// the weapon on Space: the plane's chosen ordnance, or the vehicle's own
+function altOf(u) { return u.altW || u.def.alt; }
+const BOMBS = { bomb: 1, nuke: 1, cluster: 1, fire: 1, guided: 1, depth: 1 };
 function fireMissile(u, aim, lock) {
-  const a = u.def.alt, gnd = u.def.domain !== 'air', dir = fwd(u.yaw, u.pitch, V());
+  const a = altOf(u), gnd = u.def.domain !== 'air', dir = fwd(u.yaw, u.pitch, V());
   const tgt = u.ctrl ? ctlLock(u) : lock || (u.target && u.target.def.domain === 'air' ? u.target : null);
   const o = T2.copy(u.pos);
   if (gnd) {                                 // surface-to-air: rises off the launcher rails, nosing up toward the target
@@ -663,18 +684,20 @@ function fireGun(u, aim, xs) {
   shoot(u, g, aim, (xs || 0) + h.spread);
 }
 function fireAlt(u, aim, lock) {
-  const a = u.def.alt; if (!a || u.cdAlt > 0) return false;
+  const a = altOf(u); if (!a || u.cdAlt > 0 || u.doomed) return false;
   u.cdAlt = a.cd * World.reload * vehHurt(u).alt;
   if (a.kind === 'launch') { if (!launchWing(u)) u.cdAlt = 4; return true; }
+  if (a.kind === 'boost') { u.boostT = time + 3; u.throttleT = 1.2; tellU(u, 'Full boost!', 'good'); return true; }
   if (a.kind === 'aam') { fireMissile(u, aim, lock); return true; }
-  if (a.kind === 'bomb' || a.kind === 'nuke') { u.bombQ = a.count; u.bombT = 0; }
+  if (BOMBS[a.kind]) { u.bombQ = a.count || 1; u.bombT = 0; u.bombAim = (u.bombAim || V()).copy(aim); }
   else if (a.kind === 'torpedo') {
     let yaw, ox, oz, oy;
     if (u.def.domain === 'air') { yaw = u.yaw; ox = u.pos.x; oz = u.pos.z; oy = u.pos.y - 2; }
     else { yaw = Math.atan2(aim.x - u.pos.x, aim.z - u.pos.z); ox = u.pos.x + Math.sin(yaw) * (u.def.len * 0.5 + 4); oz = u.pos.z + Math.cos(yaw) * (u.def.len * 0.5 + 4); oy = World.water + 1; }
     addProj('torpedo', T2.set(ox, oy, oz), V().set(Math.sin(yaw) * 58, 0, Math.cos(yaw) * 58), u, a.dmg, a.splash, 14);
     sfx('splash', u.pos);
-  } else shoot(u, a, aim, 0);
+  } else if (a.salvo) { for (let i = 0; i < a.salvo; i++) shoot(u, a, aim, 0.012 + i * 0.006); }   // a rocket barrage
+  else shoot(u, a, aim, 0);
   return true;
 }
 function centerOf(u, out) { return out.copy(u.pos).setY(u.pos.y + (u.def.centerY || 0)); }
@@ -701,14 +724,26 @@ function updateProjs(dt) {
   for (let i = projs.length - 1; i >= 0; i--) {
     const p = projs[i]; p.prev.copy(p.pos); p.life -= dt;
     if (p.kind === 'aam') steerMissile(p, dt);
-    if (p.kind === 'bomb' || p.kind === 'nuke' || (p.kind === 'torpedo' && !p.swim)) p.vel.y -= 40 * dt;
+    if ((BOMBS[p.kind] && !p.sinking) || (p.kind === 'torpedo' && !p.swim)) p.vel.y -= 40 * dt;
+    if (p.kind === 'guided' && p.aim) {                   // a glide bomb steers for the spot it was aimed at
+      const dx = p.aim.x - p.pos.x, dz = p.aim.z - p.pos.z, h = Math.hypot(dx, dz), fall = Math.max(0.6, Math.sqrt(Math.max(0, 2 * (p.pos.y - p.aim.y) / 40)));
+      const k = Math.min(1, dt * 2.5); p.vel.x += (dx / fall - p.vel.x) * k; p.vel.z += (dz / fall - p.vel.z) * k;
+      if (h < 3) { p.vel.x *= 0.5; p.vel.z *= 0.5; }
+    }
+    if (p.sinking) { p.vel.set(0, -6, 0); p.fuse -= dt; }
     p.pos.addScaledVector(p.vel, dt);
     const th = terrainH(p.pos.x, p.pos.z);
+    if (p.kind === 'cluster' && p.pos.y < Math.max(th, World.water) + 45) {       // bursts open into bomblets
+      for (let k = 0; k < 8; k++) { const b = addProj('bomb', p.pos, V().set(p.vel.x + rnd(-14, 14), p.vel.y * 0.6, p.vel.z + rnd(-14, 14)), p.owner, p.dmg, p.splash, 6); b.pl = p.pl; b.team = p.team; }
+      fx(p.pos, 0xffd27a, 1, 4, 0.25); projs.splice(i, 1); continue;
+    }
+    if (p.kind === 'depth' && p.sinking) { if (p.fuse <= 0) { impact(p, null, th); projs.splice(i, 1); } continue; }
     let done = false, hit = null;
     if (p.kind === 'torpedo') {
       if (!p.swim && p.pos.y <= World.water - 0.3) { if (th > World.water - 0.8) done = true; else { p.swim = true; p.vel.y = 0; splashFx(p.pos, 5); } }
       if (p.swim) { p.pos.y = World.water - 0.3; if (th > World.water - 0.8) done = true; }
-    } else if (p.pos.y <= Math.max(th, World.water)) { done = true; p.pos.y = Math.max(th, World.water); }
+    } else if (p.kind === 'depth' && th < World.water - 2 && p.pos.y <= World.water) { p.sinking = true; p.fuse = 1.3; splashFx(p.pos, 5); continue; }   // a depth charge sinks, then blows
+    else if (p.pos.y <= Math.max(th, World.water)) { done = true; p.pos.y = Math.max(th, World.water); }
     if (!done && p.tgt && distToUnit(p.tgt, p.pos) < 5) hit = p.tgt;              // proximity fuse
     if (!done && !hit) for (const u of units) {
       if (u.team === p.team || u.dead || u === p.ignore) continue;
@@ -739,6 +774,18 @@ function nukeBlast(p) {
 function impact(p, hit, th) {
   if (p.kind === 'nuke') { nukeBlast(p); return; }
   const pos = p.pos.clone(), wet = th < World.water;
+  if (p.kind === 'fire' && !wet) {                    // a firebomb: a burst of flame, then the ground keeps burning
+    fires.push({ x: pos.x, z: pos.z, r: p.splash, dps: p.dmg * 0.14, until: time + 8, team: p.team, owner: p.owner, pl: p.pl });
+    fx(pos, 0xff7a20, 3, p.splash * 0.9, 0.8, 4, 0.8);
+  }
+  if (p.kind === 'depth') {                           // under water: only ships and submarines feel it, dived or not
+    explode(pos, 6); splashFx(pos, p.splash * 1.2);
+    for (const u of units.slice()) {
+      if (u.team === p.team || u.dead || u.def.domain !== 'sea') continue;
+      const dd = distToUnit(u, pos); if (dd < p.splash) damage(u, p.dmg * (u.def.sub ? 1.6 : 1) * (1 - dd / p.splash), p.owner, p.pl);
+    }
+    return;
+  }
   if (hit) damage(hit, p.dmg * (p.kind === 'bullet' && hit.def.armor ? (p.ap ? 0.7 : 0.2) : 1), p.owner, p.pl);   // ap: armour-piercing cannon
   if (p.splash) {
     explode(pos, p.splash * 0.8);
@@ -758,8 +805,9 @@ function impact(p, hit, th) {
 // -------------------------------------------------------------- damage, defection, death
 // pl: the player whose shot it was (null when the computer fired it)
 function bountyOf(d) { return d.model === 'hq' ? 2000 : Math.round(Math.max(40, (d.aiCost || d.cost || 300) * 0.3) / 5) * 5; }
-function damage(u, amt, att, pl) {
-  if (u.dead) return;
+// raw: full damage even with no player behind it (blasts, kamikazes, fires)
+function damage(u, amt, att, pl, raw) {
+  if (u.dead || u.doomed) return;
   if (u.def.model === 'hq' && (!hqOpen(u.team) || u.shieldT > time)) {
     if (pl && time - pl.hqMsgT > 8) {
       pl.hqMsgT = time;
@@ -769,7 +817,7 @@ function damage(u, amt, att, pl) {
     }
     return;
   }
-  if (!pl) amt *= 0.45;            // AI gunnery is weaker than the players': keeps the war from burning out
+  if (!pl && !raw) amt *= 0.45;    // AI gunnery is weaker than the players': keeps the war from burning out
   if (u.cover > 0.35) amt *= 0.75; // the trees soak up some of it
   u.hp -= amt;
   if (u.def.cj && typeof jetHit === 'function') jetHit(u, amt);   // a Hangar jet loses parts (customjets.js)
@@ -778,7 +826,41 @@ function damage(u, amt, att, pl) {
     u.rolled = true;
     if (Math.random() < 0.38 && (!WAR || (pl && pl.team !== u.team))) { defect(u, pl); return; }
   }
-  if (u.hp <= 0) kill(u, att, pl);
+  if (u.hp <= 0) {
+    // a player's aircraft doesn't just vanish: it goes down in flames, and they can bail out (X) or aim the wreck
+    if (u.ctrl && u.def.domain === 'air' && !u.takeoff && u.pos.y - ground(u.pos.x, u.pos.z) > 12) { doom(u, att, pl); return; }
+    kill(u, att, pl);
+  }
+}
+function doom(u, att, pl) {
+  u.hp = 0; u.doomed = time + 9; u.doomAtt = att; u.doomPl = pl; u.target = null;
+  tellU(u, 'You are going down! Press X to BAIL OUT, or steer the burning plane into the enemy.', 'bad');
+}
+// a kamikaze (or a plane going down) hits something or the ground: one big explosion that hurts whatever it hit
+function crashBlast(u, hit) {
+  if (u.dead) return;
+  const d = u.def, kami = !!d.kami, pl = u.ctrl || null, pos = centerOf(u, V());
+  const dmg = (kami ? d.kamiDmg : Math.min(500, u.maxHp * 0.6 + 60)) * (pl ? 1 : 0.75), R = kami ? d.kamiSplash : Math.max(14, d.radius * 2.2);
+  explode(pos, R * 0.9); fx(pos, 0xffe08a, 2, R * 1.2, 0.5, 0, 0.9);
+  if (terrainH(pos.x, pos.z) < World.water && pos.y < World.water + 4) splashFx(pos, R);
+  if (hit && !hit.dead) damage(hit, dmg, u, pl, true);
+  for (const e of units.slice()) {
+    if (e === u || e === hit || e.dead || e.team === u.team || PERSON[e.def.role]) continue;
+    const dd = distToUnit(e, pos); if (dd < R) damage(e, dmg * 0.6 * (1 - dd / R), u, pl, true);
+  }
+  if (pl && hit) tell(pl, `${kami ? 'Kamikaze strike' : 'You crashed into'} the ${hit.def.name}!`, 'gold');
+  u.noBlast = true;
+  kill(u, u.doomAtt || null, u.doomPl || null);
+}
+function kamiHit(u) {
+  const r = u.def.radius * 0.55;
+  for (const e of units) {
+    if (e === u || e.team === u.team || e.dead || PERSON[e.def.role]) continue;
+    const reach = (e.def.len ? e.def.len * 0.5 : e.def.radius) + r + 4;
+    if (Math.abs(e.pos.x - u.pos.x) > reach || Math.abs(e.pos.z - u.pos.z) > reach) continue;
+    if (distToUnit(e, u.pos) < r) { crashBlast(u, e); return true; }
+  }
+  return false;
 }
 function defect(u, pl) {
   const old = u.team; u.team = WAR ? pl.team : 1 - old;
@@ -794,16 +876,43 @@ function kill(u, att, pl) {
   u.dead = true; const i = units.indexOf(u); if (i >= 0) units.splice(i, 1);
   // foe: the side that gets the credit (Warlords: whoever fired the shot; -1 nobody)
   const d = u.def, foe = WAR ? (pl ? pl.team : att && att.team !== undefined ? att.team : -1) : 1 - u.team;
-  explode(centerOf(u, TA), d.len ? d.len * 0.45 : d.radius * 2.4);
-  const b = bountyOf(d);
-  if (pl && pl.team === foe) { const cr = Math.max(10, Math.round(b * 0.4 / 5) * 5); pl.money += b; pl.stats.kills++; pl.stats.credits += cr; pl.stats.killCr += cr; tell(pl, `Destroyed ${d.name}  +$${b} · +${cr} credits`, 'gold'); }
+  const person = !!PERSON[d.role];
+  explode(centerOf(u, TA), person ? 2 : d.len ? d.len * 0.45 : d.radius * 2.4);
+  const b = person ? 0 : bountyOf(d);
+  if (person) { }
+  else if (pl && pl.team === foe) { const cr = Math.max(10, Math.round(b * 0.4 / 5) * 5); pl.money += b; pl.stats.kills++; pl.stats.credits += cr; pl.stats.killCr += cr; tell(pl, `Destroyed ${d.name}  +$${b} · +${cr} credits`, 'gold'); }
   else if (foe >= 0) teamAI[foe].budget += b * 0.5;
   if (WAR && foe >= 0 && foe !== u.team) Score[foe] += u.ctrl ? 15 : d.model === 'hq' ? 0 : d.domain === 'bld' ? 3 : NONCOMBAT[d.role] ? 1 : 2;
   if (d.domain === 'bld') say(u.team, `We lost a ${d.name}!`, 'bad');
   Out.killed(u);
   if (d.domain === 'bld') { const pl_ = plots[u.team].find(p => p.unit === u); if (pl_) { pl_.unit = null; pl_.rubble = u.id; } const cp = POINTS.find(p => p.post === u); if (cp) cp.rubble = u.id; }
-  if (u.ctrl) { const p = u.ctrl; if (p.unit === u) p.unit = null; Out.died(p, u); tell(p, 'Your vehicle was destroyed.', 'bad'); }
+  const raft = aftermath(u);
+  if (u.ctrl) {
+    const p = u.ctrl; if (p.unit === u) p.unit = null;
+    if (raft) { setControl(p, raft); tell(p, 'Abandon ship! You made it into a yellow life raft. Paddle to a friendly ship or the shore (or press M to rejoin the battle).', 'bad'); }
+    else { Out.died(p, u); tell(p, PERSON[d.role] ? 'You were killed.' : 'Your vehicle was destroyed.', 'bad'); }
+  }
   if (d.model === 'hq') { if (WAR) hqSacked(u, foe); else endBattle(foe); }
+  if (d.model === 'prison') rebuilds.push({ id: 'prison', team: u.team, at: time + 60, x: u.pos.x, z: u.pos.z, yaw: u.yaw, wreck: u.id });
+}
+// what is left after a vehicle is destroyed: the crew of a ship that was on the surface take to the life rafts,
+// pilots of computer aircraft often bail out, the prisoners in a prison van run for it, and the wreck blows up 10 s later
+function aftermath(u) {
+  const d = u.def; let raft = null;
+  if (u.carry) freeCaptives(u);
+  if (PERSON[d.role] || d.domain === 'bld') return null;
+  if (d.domain === 'sea' && d.model !== 'seafort' && !(d.sub && u.dive > 0.5)) raft = abandonShip(u);
+  if (d.domain === 'air' && !u.ctrl && !u.bailed && !d.kami && !u.noBlast && u.pos.y - ground(u.pos.x, u.pos.z) > 35 && Math.random() < 0.55) spawnPilot(u, null);
+  if (!u.noBlast) {
+    const R = Math.max(18, Math.min(70, d.len ? d.len * 0.55 : d.radius * 3.2)), dmg = Math.min(450, Math.max(60, u.maxHp * 0.3));
+    let x = u.pos.x, z = u.pos.z, y = u.pos.y;
+    if (d.domain === 'air') {                  // where the falling wreck comes down
+      const t = Math.min(4, Math.sqrt(Math.max(0, 2 * (u.pos.y - ground(x, z)) / 32)));
+      x += u.vel.x * t * 0.75; z += u.vel.z * t * 0.75; y = ground(x, z);
+    } else if (d.domain === 'sea') y = World.water;
+    blasts.push({ at: time + 10, warn: time + 7, x, y, z, r: R, dmg, name: d.name, fxT: 0 });
+  }
+  return raft;
 }
 // Warlords: a sacked headquarters scores big for whoever did it, and is rebuilt a minute later
 function hqSacked(u, foe) {
@@ -823,10 +932,237 @@ function warTick() {
 }
 function leader() { let w = 0; for (const t of TEAMS) if (Score[t] > Score[w]) w = t; return w; }
 
+// -------------------------------------------------------------- survivors and prisoners
+// A pilot drifts down under a parachute (spawnPilot); in the sea they climb into a life raft (toRaft). A raft paddles to
+// a friendly ship (rescued) or the shore (the pilot wades out). Enemy prison vans arrest pilots on the ground and beaten
+// rifle squads and drive them to their prison; a player taken that way loses $100 (jail).
+function spawnPilot(u, pl) {
+  const g = ground(u.pos.x, u.pos.z), n = spawn(sideId('pilot', u.team) || 'pilot', u.team, u.pos.x, u.pos.z, { yaw: u.yaw });
+  n.chute = Math.max(4, u.pos.y - g - 2); n.pos.y = g + n.chute; n.prev.copy(n.pos);
+  n.drift = V().set(u.vel.x * 0.12, 0, u.vel.z * 0.12); n.lifeT = time + 75;
+  if (pl) setControl(pl, n);
+  return n;
+}
+function bailOut(pl) {
+  const u = pl.unit; if (!u || u.dead || u.def.domain !== 'air') return false;
+  if (u.takeoff || u.pos.y - ground(u.pos.x, u.pos.z) < 18) { tell(pl, 'Too low to bail out: climb first!', 'bad'); return false; }
+  u.bailed = true; u.ctrl = null; pl.unit = null;
+  if (!u.doomed) { u.doomed = time + 12; u.doomAtt = null; u.doomPl = null; }
+  spawnPilot(u, pl);
+  tell(pl, 'You bailed out! Float down, then make for friendly lines. Look out for enemy prison vans. Press M to rejoin the battle.', 'good');
+  return true;
+}
+function toRaft(u) {
+  const r = spawn(sideId('raft', u.team) || 'raft', u.team, u.pos.x, u.pos.z, { yaw: u.yaw }), pl = u.ctrl;
+  r.lifeT = time + 90; despawn(u); splashFx(r.pos, 3);
+  if (pl) { setControl(pl, r); tell(pl, 'Splashdown! You climb into your yellow life raft. Paddle to a friendly ship or the shore.', ''); }
+  return r;
+}
+// the crew take to the rafts: one to three of them round the ship (the first is the player's, if they commanded her)
+function abandonShip(u) {
+  const d = u.def, n = clamp(Math.round((d.len || 20) / 40) + 1, 1, 3), sy = Math.sin(u.yaw), cy = Math.cos(u.yaw), out = [];
+  for (let i = 0; i < n; i++) {
+    const side = i % 2 ? -1 : 1, k = (d.beam || 4) / 2 + 6, along = rnd(-(d.len || 10) / 3, (d.len || 10) / 3);
+    const x = u.pos.x + cy * side * k + sy * along, z = u.pos.z - sy * side * k + cy * along;
+    const r = spawn(sideId('raft', u.team) || 'raft', u.team, x, z, { yaw: u.yaw + side * Math.PI / 2 }); r.lifeT = time + 100; out.push(r);
+  }
+  return out[0] || null;
+}
+function seaFriend(u, e) { return e.team === u.team && e.def.domain === 'sea' && !PERSON[e.def.role] && !e.dead && !(e.def.sub && e.dive > 0.5); }
+function raftWork(u) {
+  for (const e of units) {
+    if (!seaFriend(u, e) || Math.abs(e.pos.x - u.pos.x) > 90 || Math.abs(e.pos.z - u.pos.z) > 90) continue;
+    if (distToUnit(e, u.pos) < 6) { rescue(u, e); return; }
+  }
+  if (u.aground) { toShore(u); return; }
+  if (!u.ctrl && time > (u.lifeT || 0)) despawn(u);
+}
+function rescue(u, ship) {
+  const pl = u.ctrl; despawn(u); TC.copy(u.pos); TC.y += 2; fx(TC, 0xffffff, 1, 4, 0.6, 2, 0.6);
+  if (pl) {
+    if (!ship.ctrl && !NONCOMBAT[ship.def.role]) { setControl(pl, ship); tell(pl, `Rescued! The crew of the ${ship.def.name} pulled you aboard, and you take command.`, 'good'); }
+    else { tell(pl, `Rescued by the ${ship.def.name}! Pick a vehicle to rejoin the battle.`, 'good'); Out.freed(pl, 'rescued'); }
+  } else if (ship.ctrl) { ship.ctrl.money += 50; tell(ship.ctrl, 'You picked up the crew of a life raft. +$50', 'good'); }
+}
+function toShore(u) {
+  let x = u.pos.x, z = u.pos.z; const sy = Math.sin(u.yaw), cy = Math.cos(u.yaw);
+  for (let k = 0; k < 24 && sdf(x, z) < 4; k++) { x += sy * 6; z += cy * 6; }
+  if (sdf(x, z) < 4) return;
+  const pl = u.ctrl, n = spawn(sideId('pilot', u.team) || 'pilot', u.team, x, z, { yaw: u.yaw }); n.lifeT = time + 60;
+  despawn(u);
+  if (pl) { setControl(pl, n); tell(pl, 'You paddled ashore. You are on foot now: watch out for enemy prison vans!', ''); }
+}
+function aiRaft(u) {
+  let best = null, bd = 900;
+  for (const e of units) if (seaFriend(u, e)) { const dd = hdist(u.pos, e.pos); if (dd < bd) { bd = dd; best = e; } }
+  let want;
+  if (best) want = Math.atan2(best.pos.x - u.pos.x, best.pos.z - u.pos.z);
+  else { const g = sdGrad(u.pos.x, u.pos.z); want = Math.atan2(g[0], g[1]); }       // no ship in sight: make for the shore
+  u.turnIn = clamp(angDiff(want, u.yaw) * 2, -1, 1); u.throttle = 0.8;
+}
+// a pilot the computer looks after walks back toward the nearest point their side holds, and is picked up there
+function aiPilot(u) {
+  if (u.chute > 0) return;
+  if (!u.safe) {
+    let best = BASE[u.team], bd = hdist(u.pos, best);
+    for (const p of POINTS) if (!p.sea && p.owner === u.team) { const dd = hdist(u.pos, p); if (dd < bd) { bd = dd; best = p; } }
+    u.safe = best;
+  }
+  if (hdist(u.pos, u.safe) < 45 || time > (u.lifeT || 0)) { despawn(u); return; }
+  u.turnIn = clamp(angDiff(Math.atan2(u.safe.x - u.pos.x, u.safe.z - u.pos.z), u.yaw) * 2, -1, 1); u.throttle = 1;
+}
+function prisonOf(team) { for (const u of units) if (u.def.model === 'prison' && u.team === team && !u.dead) return u; return null; }
+// where a van takes its prisoners: its side's prison if that is near enough, otherwise the nearest building its side
+// holds on the same island (a command post, a house, a factory ...), so a ride never crosses the whole map
+function jailOf(van) {
+  const isl = islandOf(van.pos.x, van.pos.z); let best = null, bd = 1e9, pr = null, pd = 1e9;
+  for (const u of units) {
+    if (u.team !== van.team || u.dead || u.def.domain !== 'bld' || u.built < 1 || u.def.model === 'seafort' || ground(u.pos.x, u.pos.z) < World.water || islandOf(u.pos.x, u.pos.z) !== isl) continue;
+    const dd = hdist(u.pos, van.pos);
+    if (u.def.model === 'prison') { if (dd < pd) { pd = dd; pr = u; } } else if (dd < bd) { bd = dd; best = u; }
+  }
+  return pr && pd < bd + 1200 ? pr : best || pr || prisonOf(van.team);
+}
+// who a prison van can arrest: a pilot on the ground, or a rifle squad that is nearly beaten
+function capturable(e, team) {
+  if (e.team === team || e.dead) return false;
+  return (e.def.role === 'pilot' && !(e.chute > 0)) || (e.def.model === 'squad' && e.hp < e.maxHp * 0.35);
+}
+function prisonWork(u) {
+  if ((u.carry ? u.carry.length : 0) < 6) for (const e of units) {
+    if (!capturable(e, u.team) || Math.abs(e.pos.x - u.pos.x) > 14 || Math.abs(e.pos.z - u.pos.z) > 14) continue;
+    if (hdist(e.pos, u.pos) < u.def.radius + 5) { arrest(u, e); break; }
+  }
+  if (!u.carry || !u.carry.length) return;
+  if (!u.jailTo || u.jailTo.dead || time > (u.jailT || 0)) { u.jailTo = jailOf(u); u.jailT = time + 5; }
+  const pr = u.jailTo, late = u.rideT && time > u.rideT && u.carry.some(c => c.pl);   // a long ride: they get there in the end
+  if (pr && (late || hdist(u.pos, pr.pos) < pr.def.radius + 30)) lockUp(u, pr);
+}
+function arrest(van, e) {
+  (van.carry = van.carry || []).push({ pl: e.ctrl || null, name: e.def.name });
+  const pl = e.ctrl;
+  if (pl) {
+    e.ctrl = null; if (pl.unit === e) pl.unit = null; pl.captive = van; van.siren = true; van.rideT = time + 75;
+    van.jailTo = jailOf(van); van.jailT = time + 5;
+    Out.captive(pl, van);
+    tell(pl, `CAPTURED by an enemy ${van.def.name}! They are driving you to their ${van.jailTo ? van.jailTo.def.name.toLowerCase() : 'prison'}, where you'll lose $100. (Enter skips the ride.)`, 'bad');
+    say(van.team, `Our ${van.def.name} has captured ${pl.name}!`, 'gold');
+  }
+  TC.copy(e.pos); TC.y += 2; fx(TC, 0xffffff, 1, 5, 0.6, 2, 0.6);
+  despawn(e);
+  tellU(van, `Arrested: ${e.def.name}! ${van.carry.length} aboard. Drive to your prison to lock them up.`, 'good');
+}
+function jail(pl, van) {
+  const lost = Math.max(0, Math.min(100, Math.floor(pl.money))); pl.money -= lost; pl.captive = null;
+  tell(pl, `Locked up by the ${TEAM_NAME[van.team]}. You lost $${lost}. Pick a vehicle to rejoin the battle.`, 'bad');
+  Out.freed(pl, 'jailed');
+}
+function lockUp(van, pr) {
+  const n = van.carry.length, pay = 100 * n;
+  for (const c of van.carry) if (c.pl && c.pl.captive === van) jail(c.pl, van);
+  van.carry = []; van.siren = false; van.rideT = 0; pr.inmates = (pr.inmates || 0) + n;
+  if (van.ctrl) { const p = van.ctrl; p.money += pay; p.stats.credits += 30 * n; p.stats.killCr += 30 * n; tell(p, `${n} prisoner${n > 1 ? 's' : ''} locked up! +$${pay} · +${30 * n} credits`, 'gold'); }
+  else teamAI[van.team].budget += pay * 0.5;
+  say(van.team, `${van.def.name} locked up ${n} prisoner${n > 1 ? 's' : ''}`, 'good');
+}
+// a captive player can skip the ride: straight to the cells
+function jailNow(pl) {
+  const van = pl.captive; if (!van) return;
+  van.carry = (van.carry || []).filter(c => c.pl !== pl); van.siren = van.carry.some(c => c.pl);
+  if (van.ctrl) { van.ctrl.money += 100; tell(van.ctrl, `Your prisoner ${pl.name} was locked up. +$100`, 'gold'); } else teamAI[van.team].budget += 50;
+  jail(pl, van);
+}
+function freeCaptives(van) {
+  for (const c of van.carry) if (c.pl && c.pl.captive === van) { c.pl.captive = null; tell(c.pl, 'The prison van was destroyed. You escaped!', 'gold'); Out.freed(c.pl, 'escaped'); }
+  van.carry = [];
+}
+// a computer prison van: hunts for someone to arrest behind the fighting, and takes a full load (or a player) home
+function aiPrison(u, dt) {
+  const load = u.carry ? u.carry.length : 0, hurry = load && u.carry.some(c => c.pl), pr = load ? u.jailTo || jailOf(u) : null;
+  u.huntT = (u.huntT || 0) - dt;
+  if (u.huntT <= 0) {
+    u.huntT = 1; u.prey = null;
+    if (load < 4 && !hurry) { let bd = 1600; for (const e of units) if (capturable(e, u.team)) { const dd = hdist(e.pos, u.pos); if (dd < bd) { bd = dd; u.prey = e; } } }
+  }
+  let gx, gz, stop = 0;
+  if (u.prey && capturable(u.prey, u.team)) { gx = u.prey.pos.x; gz = u.prey.pos.z; }
+  else if (load && pr) { gx = pr.pos.x; gz = pr.pos.z; stop = 5; }
+  else { const s = WAR ? BASE[u.team] : stage(u.team, 1); gx = s.x + (u.id % 5 - 2) * 30; gz = s.z + ((u.id >> 2) % 5 - 2) * 30; stop = 45; }
+  driveTo(u, gx, gz, stop);
+}
+function driveTo(u, gx, gz, stop) {
+  const dist = Math.hypot(gx - u.pos.x, gz - u.pos.z);
+  navTo(u.pos.x, u.pos.z, gx, gz, false, NV);
+  let want = Math.atan2(NV.x - u.pos.x, NV.z - u.pos.z);
+  if (sdf(u.pos.x + Math.sin(u.yaw) * 25, u.pos.z + Math.cos(u.yaw) * 25) < 12) {
+    const g = sdGrad(u.pos.x, u.pos.z); let tx = -g[1], tz = g[0]; if (tx * (gx - u.pos.x) + tz * (gz - u.pos.z) < 0) { tx = -tx; tz = -tz; }
+    want = Math.atan2(g[0] + tx * 0.8, g[1] + tz * 0.8);
+  }
+  const dy = angDiff(want, u.yaw);
+  u.turnIn = clamp(dy * 2, -1, 1); u.throttle = dist > stop ? (Math.abs(dy) < 1 ? 1 : 0.3) : 0; u.aimYaw = u.yaw;
+}
+// ---- fires left by firebombs, and wrecks that blow up 10 s after they were destroyed
+function tickFires(dt) {
+  fireT -= dt; if (fireT > 0) return; fireT = 0.5;
+  for (let i = fires.length - 1; i >= 0; i--) {
+    const f = fires[i]; if (time > f.until) { fires.splice(i, 1); continue; }
+    for (let k = 0; k < 2; k++) { const a = rnd(0, 6.283), r = rnd(0, f.r * 0.8); TC.set(f.x + Math.sin(a) * r, 0, f.z + Math.cos(a) * r); TC.y = ground(TC.x, TC.z) + 1; fx(TC, Math.random() < 0.5 ? 0xff7a20 : 0xffb040, 1.5, 5, 0.7, 4, 0.8); }
+    for (const u of units.slice()) {
+      if (u.dead || u.team === f.team || u.def.domain === 'air' || Math.abs(u.pos.x - f.x) > f.r + 20 || Math.abs(u.pos.z - f.z) > f.r + 20) continue;
+      if (distToUnit(u, TC.set(f.x, ground(f.x, f.z), f.z)) < f.r) damage(u, f.dps * 0.5, f.owner, f.pl);
+    }
+  }
+}
+function tickBlasts(dt) {
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const b = blasts[i];
+    if (b.warn && time > b.warn) {
+      b.warn = 0;
+      for (const pl of players) if (pl.unit && Math.hypot(pl.unit.pos.x - b.x, pl.unit.pos.z - b.z) < b.r * 1.6) tell(pl, `The burning wreck of the ${b.name} is about to blow! Get clear!`, 'bad');
+    }
+    b.fxT -= dt; if (b.fxT <= 0) { b.fxT = time > b.at - 3 ? 0.3 : 0.9; TC.set(b.x + rnd(-2, 2), b.y + 2, b.z + rnd(-2, 2)); fx(TC, 0xff8a20, 1, time > b.at - 3 ? 6 : 4, 0.5, 3, 0.8); }
+    if (time < b.at) continue;
+    blasts.splice(i, 1);
+    TB.set(b.x, b.y + 2, b.z); explode(TB, b.r); fx(TB, 0xfff0b0, 2, b.r * 1.1, 0.45, 0, 0.9);
+    for (const e of units.slice()) {
+      if (e.dead || PERSON[e.def.role] || (e.def.domain === 'air' && e.pos.y - b.y > b.r)) continue;
+      const dd = distToUnit(e, TB); if (dd < b.r) damage(e, b.dmg * (1 - dd / b.r), null, null, true);
+    }
+  }
+  for (let i = rebuilds.length - 1; i >= 0; i--) {
+    const r = rebuilds[i]; if (time < r.at) continue;
+    rebuilds.splice(i, 1); Out.clearWreck(r.wreck); spawn(r.id, r.team, r.x, r.z, { yaw: r.yaw, build: true });
+  }
+}
+// ---- battle setup: how big each side's forces are and which vehicles they field (side 0: the player's side, 1: the enemy)
+function forceSide(team) { return WAR ? (team === 0 ? 0 : 1) : team === ALLY ? 0 : 1; }
+function canonId(id) { const d = DEFS[id]; return d && d.team === AXIS && d.base ? d.base : id; }
+function allowed(id, team) { const f = Rules.forces, o = f && f.off && f.off[forceSide(team)]; return !o || !o.includes(canonId(id)); }
+function sizeOf(team) { const f = Rules.forces; return f && f.size ? f.size[forceSide(team)] || 1 : 1; }
+function setForces(o) {
+  if (!o || typeof o !== 'object') { Rules.forces = null; return; }
+  const sz = Array.isArray(o.size) ? o.size : [1, 1], off = Array.isArray(o.off) ? o.off : [[], []];
+  Rules.forces = { size: [0, 1].map(i => clamp(+sz[i] || 1, 0.25, 2.5)), off: [0, 1].map(i => (Array.isArray(off[i]) ? off[i] : []).filter(id => typeof id === 'string' && DEFS[id]).slice(0, 200)) };
+}
+// a side's starting force, resized and with the vehicles it may not field swapped for ones it may
+function startForce(team, ids, basic) {
+  const k = sizeOf(team), out = [], pool = ROSTER[KIT[team]].filter(i => has(i) && allowed(i, team) && !NONCOMBAT[DEFS[i].role] && !DEFS[i].max && DEFS[i].role !== 'prison');
+  const fix = id => {
+    if (NONCOMBAT[DEFS[id].role]) return allowed(id, team) ? id : null;
+    const i = has(id) ? id : basic[DEFS[id].domain]; if (allowed(i, team)) return i;
+    const same = pool.filter(j => DEFS[j].domain === DEFS[id].domain);
+    return same.length ? same[Math.floor(Math.random() * same.length)] : null;
+  };
+  for (let i = 0, n = Math.round(ids.length * k); i < n; i++) { const id = fix(ids[i % ids.length]); if (id) out.push(id); }
+  return out;
+}
+
 // -------------------------------------------------------------- AI
 function weight(d, e) {
   const ed = e.def.domain;
+  if (PERSON[e.def.role] || e.doomed) return 0;
   switch (d.role) {
+    case 'kamikaze': return ed === 'sea' ? 3 : ed === 'land' ? (e.def.armor ? 1.5 : 0.6) : ed === 'bld' ? (e.def.model === 'hq' ? 0 : 1.2) : 0;
     case 'fighter': return ed === 'air' ? 3 : ed === 'land' ? (e.def.armor ? 0.5 : 1.2) : ed === 'sea' ? 0.25 : 0.15;
     case 'bomber': return ed === 'bld' ? 3 : ed === 'sea' ? 2 : ed === 'land' ? 1 : 0;
     case 'torpedo': return ed === 'sea' ? 1 : 0;
@@ -841,7 +1177,7 @@ function weight(d, e) {
 }
 function pickTarget(u) {
   const d = u.def; if (!d.gun && !d.alt) { u.target = null; return; }
-  const far = d.role === 'bomber' || d.role === 'torpedo' || d.role === 'gunship';
+  const far = d.role === 'bomber' || d.role === 'torpedo' || d.role === 'gunship' || d.role === 'kamikaze';
   const sight = far ? 99999 : (d.domain === 'air' ? 1300 : d.domain === 'sea' ? 950 : Math.max(520, d.gun ? d.gun.range : 0)) * World.vis;
   let best = null, bs = 1e9;
   for (const e of units) {
@@ -860,7 +1196,7 @@ function pickTarget(u) {
 }
 function pickAA(u) {
   const r = u.def.aa.range * Math.max(World.vis, 0.5); let best = null, bd = r;
-  for (const e of units) { if (e.team === u.team || e.def.domain !== 'air') continue; const dd = u.pos.distanceTo(e.pos); if (dd < bd && dd < spotR(e, r)) { bd = dd; best = e; } }
+  for (const e of units) { if (e.team === u.team || e.def.domain !== 'air' || e.doomed) continue; const dd = u.pos.distanceTo(e.pos); if (dd < bd && dd < spotR(e, r)) { bd = dd; best = e; } }
   u.aaTarget = best;
 }
 function autoAA(u, dt) {
@@ -922,6 +1258,10 @@ function aiAir(u, dt) {
       const tf = Math.sqrt(Math.max(0, 2 * (u.pos.y - t.pos.y) / 40)), lead = u.speed * tf;
       if (u.cdAlt <= 0 && al < 0.25 && hd < lead + d.alt.count * 5 && hd > lead - 30) fireAlt(u, t.pos);
       if (hd < 40 || (hd < 260 && al > 1)) setBreak(u, 8, 1000, alt);
+    } else if (d.role === 'kamikaze') {          // climb over the target, then dive straight into it
+      const dist = u.pos.distanceTo(t.pos); centerOf(t, g).addScaledVector(t.vel, dist / Math.max(80, u.speed) * 0.7);
+      if (hd > 650) g.y = Math.max(gr + 150, g.y + 140);
+      else if (u.cdAlt <= 0 && hd < 420) fireAlt(u, g);
     } else if (d.role === 'gunship') {
       // a pylon turn: aim for a point a little further round a circle about the target, so it stays off the left wing
       const a = Math.atan2(u.pos.x - t.pos.x, u.pos.z - t.pos.z) + (hd > 600 ? 0 : 0.7);
@@ -944,7 +1284,7 @@ function aiAir(u, dt) {
     }
   }
   u.steer.subVectors(g, u.pos).normalize();
-  if (u.pos.y - gr < 40) { u.steer.y = Math.max(u.steer.y, 0.5); u.steer.normalize(); }
+  if (u.pos.y - gr < 40 && !(d.role === 'kamikaze' && t && hdist(u.pos, t.pos) < 260)) { u.steer.y = Math.max(u.steer.y, 0.5); u.steer.normalize(); }
 }
 function aiHeli(u, dt) {
   const d = u.def, t = u.target; let gx, gz, gy;
@@ -992,6 +1332,8 @@ function garrison(u, dt, jx, jz, gx, gz) {
 }
 function aiLand(u, dt) {
   const d = u.def, t = u.target; let gx, gz, stop;
+  if (d.role === 'pilot') return aiPilot(u);
+  if (d.role === 'prison') return aiPrison(u, dt);
   if (t) { gx = t.pos.x; gz = t.pos.z; stop = d.gun.range * 0.7; }
   else if (d.role === 'cargo') {       // supply truck: base <-> depot up the road
     if (!u.route) {
@@ -1048,6 +1390,7 @@ function aiLand(u, dt) {
 function dockOf(team) { for (const u of units) if (u.def.model === 'dock' && u.team === team) return u; return null; }
 function aiSea(u, dt) {
   const d = u.def, t = u.target; let gx, gz, thr = 1, direct = false;
+  if (d.role === 'raft') return aiRaft(u);
   if (d.role === 'carrier' && u.cdAlt <= 0 && !u.ctrl) fireAlt(u, u.pos);
   if (d.role === 'merchant') {
     if (!u.route) {
@@ -1149,7 +1492,10 @@ function updateUnit(u, dt) {
   if (d.domain === 'bld') {
     if (u.built < 1) { u.built = Math.min(1, u.built + dt / 8); if (u.built >= 1) say(u.team, `${d.name} is operational`, 'good'); }
   } else {
-    if (!u.ctrl) {
+    if (u.doomed && time > u.doomed) { kill(u, u.doomAtt, u.doomPl); return; }
+    if (u.doomed && !u.ctrl) {              // nobody at the controls: it noses over and goes in
+      if (d.domain === 'air' && !d.heli) { u.steer.y = Math.min(u.steer.y - dt * 0.3, -0.25); u.steer.normalize(); }
+    } else if (!u.ctrl) {
       u.thinkT -= dt; if (u.thinkT <= 0) { u.thinkT = rnd(0.6, 1); pickTarget(u); }
       if (u.target && (u.target.dead || u.target.team === u.team)) u.target = null;
       u.throttleT = 1;
@@ -1158,13 +1504,20 @@ function updateUnit(u, dt) {
     } else if (d.gunship && !u.takeoff) crewGunship(u, dt);
     (d.heli ? moveHeli : d.domain === 'air' ? moveAir : d.domain === 'land' ? moveLand : moveSea)(u, dt);
     if (u.dead) return;
+    if ((d.kami || u.doomed) && d.domain === 'air' && kamiHit(u)) return;
+    if (d.role === 'prison') prisonWork(u);
+    else if (d.role === 'raft') { raftWork(u); if (u.dead) return; }
     if (d.asw) aswAuto(u, dt);
     u.vel.subVectors(u.pos, u.prev).divideScalar(dt);
   }
   if (d.aa && u.built >= 1) autoAA(u, dt);
   if (u.bombQ > 0) {
     u.bombT -= dt;
-    if (u.bombT <= 0) { u.bombT = 0.09; u.bombQ--; const a = d.alt; T2.copy(u.pos); T2.y -= 2.5; addProj(a.kind, T2, u.vel.clone().multiplyScalar(0.97), u, a.dmg, a.splash, 30); }
+    if (u.bombT <= 0) {
+      u.bombT = 0.09; u.bombQ--; const a = altOf(u); T2.copy(u.pos); T2.y -= 2.5;
+      const p = addProj(a.kind, T2, u.vel.clone().multiplyScalar(0.97), u, a.dmg, a.splash, 30);
+      if (a.kind === 'guided' && u.bombAim) p.aim = u.bombAim.clone().add(T3.set(rnd(-4, 4), 0, rnd(-4, 4)));
+    }
   }
 }
 function sepR(u) { return u.def.len ? u.def.len * 0.36 : u.def.radius; }
@@ -1220,26 +1573,35 @@ function commander(team, dt) {
   }
   let mobile = 0;
   for (const u of units) if (u.team === team && u.def.domain !== 'bld') mobile++;
-  if (mobile >= teamCap()) return;
-  const list = ROSTER[KIT[team]].filter(i => has(i)), id = list[Math.floor(Math.random() * list.length)], d = DEFS[id], c = d.aiCost || d.cost;
+  if (mobile >= teamCap(team)) return;
+  const list = ROSTER[KIT[team]].filter(i => has(i) && allowed(i, team)); if (!list.length) return;
+  const id = list[Math.floor(Math.random() * list.length)], d = DEFS[id], c = d.aiCost || d.cost;
   if (d.max && units.filter(u => u.team === team && u.def === d).length >= d.max) return;
   if (c <= ai.budget) { ai.budget -= c; requisition(id, team); }
 }
 // how many vehicles each side's commander keeps in the field (Warlords: shared out between the armies)
-function teamCap() { return WAR ? Math.round(clamp(100 / NTEAMS, 12, UNIT_CAP)) : UNIT_CAP; }
+function teamCap(team) { return Math.round((WAR ? Math.round(clamp(100 / NTEAMS, 12, UNIT_CAP)) : UNIT_CAP) * (team === undefined ? 1 : sizeOf(team))); }
 function raids(dt) {
   if (WAR) return;
   raidT -= dt; if (raidT > 0) return; raidT = rnd(26, 44);
   const team = Math.random() < 0.5 ? ALLY : AXIS, cx = v => clamp(v, -MAP.x - 100, MAP.x + 100), cz = v => clamp(v, -MAP.z - 100, MAP.z + 100);
   const bid = KIT[team] === ALLY ? 'b25' : 'ju88', tid = KIT[team] === ALLY ? 'avenger' : 'fi167';
-  if (Math.random() < 0.45 && has(bid)) {          // level-bomber formation crossing the front from its own rear
+  const kid = KIT[team] === ALLY ? 'kami' : 'kamiax', ships = units.some(u => u.team !== team && u.def.domain === 'sea' && !PERSON[u.def.role]);
+  if (Math.random() < (team === AXIS ? 0.3 : 0.12) && has(kid) && allowed(kid, team) && ships) {      // a kamikaze wave goes for the enemy fleet
+    const sp = stage(team, SEA_LANE), bv = behind(team, sp.lane, sp.col), f = frontPos(SEA_LANE), r = rnd(1300, 1800), n = 3 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) spawn(kid, team, cx(f.x + bv[0] * r - bv[1] * (i - 1) * 50), cz(f.z + bv[1] * r + bv[0] * (i - 1) * 50), { alt: 230, yaw: Math.atan2(-bv[0], -bv[1]), raid: true });
+    say(team, `${TEAM_NAME[team]} kamikaze attack on the enemy fleet!`, 'good');
+    sayFoes(team, `WARNING: ${TEAM_NAME[team]} kamikazes are diving on our ships!`, 'bad');
+    return;
+  }
+  if (Math.random() < 0.45 && has(bid) && allowed(bid, team)) {          // level-bomber formation crossing the front from its own rear
     const lane = Math.random() < 0.5 ? 0 : 1, sp = stage(team, lane), bv = behind(team, sp.lane, sp.col), f = frontPos(lane), yaw = Math.atan2(-bv[0], -bv[1]);
     for (let i = 0; i < 3; i++) spawn(bid, team, cx(f.x + bv[0] * (2300 + i * 45) - bv[1] * (i - 1) * 55), cz(f.z + bv[1] * (2300 + i * 45) + bv[0] * (i - 1) * 55), { alt: 210, raid: true, yaw });
     say(team, `${TEAM_NAME[team]} bomber formation crossing the front!`, 'good');
     sayFoes(team, `WARNING: ${TEAM_NAME[team]} bomber formation inbound!`, 'bad');
     return;
   }
-  if (!has(tid) || !units.some(u => u.team !== team && u.def.domain === 'sea')) return;
+  if (!has(tid) || !allowed(tid, team) || !ships) return;
   const sp = stage(team, SEA_LANE), bv = behind(team, sp.lane, sp.col), f = frontPos(SEA_LANE), r = rnd(1100, 1700), n = 2 + (Math.random() < 0.4 ? 1 : 0);
   for (let i = 0; i < n; i++) spawn(tid, team, cx(f.x + bv[0] * r - bv[1] * i * 40), cz(f.z + bv[1] * r + bv[0] * i * 40), { alt: 110, yaw: Math.atan2(-bv[0], -bv[1]), raid: true });
   say(team, `${TEAM_NAME[team]} torpedo bombers inbound over the sea!`, 'good');
@@ -1295,7 +1657,7 @@ function updatePoints(dt) {
     const R = p.sea ? CAP_R_SEA : CAP_R, n = TEAMS.map(() => 0), pc = TEAMS.map(() => null);
     for (const u of units) {
       const d = u.def;
-      if (p.sea ? (d.domain !== 'sea' || NONCOMBAT[d.role] || (d.sub && u.dive > 0.5)) : (d.domain !== 'land' || d.role === 'cargo' || u.chute > 0)) continue;
+      if (p.sea ? (d.domain !== 'sea' || NONCOMBAT[d.role] || (d.sub && u.dive > 0.5)) : (d.domain !== 'land' || d.role === 'cargo' || d.role === 'pilot' || d.role === 'prison' || u.chute > 0)) continue;
       if (Math.abs(u.pos.x - p.x) > R || Math.hypot(u.pos.x - p.x, u.pos.z - p.z) > R) continue;
       n[u.team]++; if (u.ctrl) pc[u.team] = u.ctrl;
     }
@@ -1357,7 +1719,7 @@ function controlUnit(pl, dt) {
     u.throttle = (c.w ? 1 : 0) - (c.s ? 1 : 0); u.turnIn = (c.a ? 1 : 0) - (c.d ? 1 : 0);
     u.aimYaw = Math.atan2(c.aimPoint.x - u.pos.x, c.aimPoint.z - u.pos.z);
   }
-  if (c.fire) fireGun(u, c.aimPoint, 0);
+  if (c.fire && !u.doomed) fireGun(u, c.aimPoint, 0);
   if (c.alt) fireAlt(u, c.aimPoint);
 }
 function plHas(pl, id) { return tierOk(id, pl.tiers) && sideOk(id, pl.team); }
@@ -1375,14 +1737,14 @@ function sideId(id, team) {
 }
 // take command of a vehicle (free in any unlocked tier) in sector col. A player's previous own vehicle is withdrawn.
 // Swapping out of a vehicle that is still fighting (a redeploy) has a 20 s cooldown; after losing one there is none.
-function deployPlayer(pl, id, col) {
-  if (!DEFS[id] || !plHas(pl, id) || NONCOMBAT[DEFS[id].role] || battleOver) return null;
+function deployPlayer(pl, id, col, load) {
+  if (!DEFS[id] || !plHas(pl, id) || NONCOMBAT[DEFS[id].role] || battleOver || pl.captive) return null;
   if (!WAR && col < 0 && pl.team !== ALLY && !POINTS.some(p => p.eng && p.owner === pl.team)) col = COLS - 1;   // only the Allies start in their homeland
-  const old = pl.unit, redeploy = !!(old && !old.dead);
+  const old = pl.unit, redeploy = !!(old && !old.dead && !PERSON[old.def.role]);   // a pilot or a raft can always rejoin
   if (redeploy && pl.deployCd > 0) return null;
-  const u = spawnAt(id, pl.team, col); u.mine = true; setControl(pl, u);
+  const u = spawnAt(id, pl.team, col); u.mine = true; u.altW = makeOrdnance(u.def, load); setControl(pl, u);
   if (redeploy) pl.deployCd = 20;
-  if (old && old.mine && !old.dead) despawn(old);
+  if (old && (old.mine || PERSON[old.def.role]) && !old.dead) despawn(old);
   return u;
 }
 // hop into the next combat vehicle on the player's side that nobody else is commanding
@@ -1393,13 +1755,34 @@ function switchUnit(pl) {
   return true;
 }
 function toggleDive(pl) {
-  const u = pl.unit; if (!u || !(u.def.sub || u.def.gunship)) return;
+  const u = pl.unit; if (u && u.def.combo) { castOff(pl); return; }
+  if (!u || !(u.def.sub || u.def.gunship)) return;
   if (u.def.gunship) {                 // C swaps the gunship between flying it and working its guns
     u.diveT = u.diveT > 0.5 ? 0 : 1; u.target = null; u.thinkT = 0;
     tell(pl, u.diveT ? 'Gunner: the pilot hunts down targets and circles them. Aim with the mouse.' : 'Pilot: you fly. Your gunner fires the 40mm at anything below in reach.');
     return;
   }
   u.diveT = u.diveT > 0.5 ? 0 : 1; tell(pl, u.diveT ? 'Dive! Dive! Dive!' : 'Surfacing.');
+}
+// planes strapped together in the Hangar (piggyback, single player): C casts off. The carrier and every rider fly on
+// as planes of their own; the player takes the first rider and the rest fight on as computer wingmen.
+function castOff(pl) {
+  const u = pl.unit, c = u && u.def.combo; if (!c || u.takeoff) return;
+  const f = Math.max(0.15, u.hp / u.maxHp), team = u.team, sy = Math.sin(u.yaw), cy = Math.cos(u.yaw);
+  const mk = (id, dx, dy, dz) => {
+    const d = DEFS[sideId(id, team) || id]; if (!d) return null;
+    const n = spawn(d.id, team, u.pos.x + cy * dx + sy * dz, u.pos.z - sy * dx + cy * dz, { alt: u.pos.y + dy, yaw: u.yaw });
+    n.pitch = u.pitch; n.speed = Math.max(u.speed, d.speed * 0.8); n.hp = Math.max(1, d.hp * f); fwd(u.yaw, Math.max(0.05, u.pitch), n.steer);
+    if (d.heli) n.hv.set(sy * d.speed * 0.5, 0, cy * d.speed * 0.5);
+    return n;
+  };
+  const base = mk(c.base, 0, -4, 0), offs = { top: [0, 10, 4], belly: [0, -12, 4], left: [16, 0, 2], right: [-16, 0, 2] };
+  let first = null;
+  for (const r of c.riders) { const o = offs[r.at] || offs.top, n = mk(r.id, o[0], o[1], o[2]); if (n && !first) first = n; }
+  despawn(u);
+  if (!first) { if (base) { base.mine = true; setControl(pl, base); } return; }
+  first.mine = true; setControl(pl, first);
+  tell(pl, `Cast off! You fly the ${first.def.name}${base ? `; the ${base.def.name} fights on beside you` : ''}.`, 'good');
 }
 // Extra computer-run escorts, supply vehicles and buildings are paid for from the player's war chest.
 // col: the sector escorts join in. Returns true when it was bought.
@@ -1440,7 +1823,8 @@ function setupWar() {
     spawn('airport', team, AIRPORT[team].x, AIRPORT[team].z - 45, { yaw: 0 });
     for (const id of ['factory', 'house', 'house', 'aagun', 'aagun']) build(team, id, true);
     const basic = k === ALLY ? { air: 'spitfire', land: 'troops', sea: 'ward' } : { air: 'bf109', land: 'grenadier', sea: 'z23' };
-    for (const id of WAR_START[k].slice(0, Math.round(clamp(48 / NTEAMS, 8, 21)))) spawnAt(has(id) ? id : basic[DEFS[id].domain], team);
+    { const q = landSpot(b.x - cx * 40 + cz * 150, b.z - cz * 40 - cx * 150, 0, 60); spawn('prison', team, q[0], q[1], { yaw: Math.atan2(cx, cz) }); }
+    for (const id of startForce(team, WAR_START[k].slice(0, Math.round(clamp(48 / NTEAMS, 8, 21))), basic)) spawnAt(id, team);
   }
 }
 function setupTeams() {
@@ -1459,7 +1843,8 @@ function setupTeams() {
       : ['bf109', 'bf109', 'fw190', 'fa223', 'ju52', 'grenadier', 'grenadier', 'grenadier', 'kubel', 'panzer4', 'panzer4', 'flakwagen', 'opel', 'opel', 'z23', 'z23', 'sboot', 'uboat', 'hipper', 'freighter', 'freighter'];
     // both armies are limited to the unlocked tiers: anything above that is swapped for the basic type
     const basic = team === ALLY ? { air: 'spitfire', land: 'troops', sea: 'ward' } : { air: 'bf109', land: 'grenadier', sea: 'z23' };
-    for (const id of ids) spawnAt(has(id) ? id : basic[DEFS[id].domain], team);
+    { const q = landSpot(b.x - s * 110, b.z + 125, 0, 60); spawn('prison', team, q[0], q[1], { yaw: s * Math.PI / 2 }); }
+    for (const id of startForce(team, ids, basic)) spawnAt(id, team);
     if (team === ALLY) for (let i = 0; i < 2; i++) spawnAt('troops', ALLY, -1);      // the garrison of the homeland
   }
 }
@@ -1469,7 +1854,7 @@ function step(dt) {
   for (const pl of players) { if (pl.deployCd > 0) pl.deployCd -= dt; controlUnit(pl, dt); }
   for (const u of units.slice()) updateUnit(u, dt);
   separation(); icebergHits(dt);
-  updateProjs(dt);
+  updateProjs(dt); tickFires(dt); tickBlasts(dt);
   for (const t of TEAMS) commander(t, dt);
   raids(dt); economy(dt);
   if (WAR) warTick();
