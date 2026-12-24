@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { root, front, map, tiers, owners, mode, len, forces } = workerData;
 
 globalThis.FRONTLINE_FRONT = front; globalThis.FRONTLINE_MAP = map;
-for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
+for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 vm.runInThisContext(fs.readFileSync(path.join(__dirname, 'room.js'), 'utf8'), { filename: 'server/room.js' });
 const B = vm.runInThisContext('({ step, Net })');

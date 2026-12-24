@@ -12,7 +12,9 @@ const TOOLS = [
   { id: 'mtn', label: 'Mountains', col: '#8a7d64' },
   { id: 'hill', label: 'Hills', col: '#7f9150' },
   { id: 'forest', label: 'Forest', col: '#264a24' },
-  { id: 'flat', label: 'Flatten', col: '#c9c08f' }
+  { id: 'flat', label: 'Flatten', col: '#c9c08f' },
+  { id: 'cliff', label: 'Cliffs', col: '#e6e2d6' },
+  { id: 'beach', label: 'Beach', col: '#e2cf8f' }
 ];
 let map = null, B = null, tool = 'land', brush = 260, sel = null, drag = null, stroke = null, hover = null, dirty = true;
 const undo = [], redo = [];
@@ -70,6 +72,9 @@ function render() {
     c.globalAlpha = alpha; c.drawImage(layerCv, 0, 0); c.globalAlpha = 1;
   };
   layer('rgb(120,170,190)', 5, 0.25); layer('#c9c08f', 1.4, 1); layer('#4b6a3d', 0, 1);
+  for (const q of map.stamps) if (q[0] === 'cliff' || q[0] === 'beach') {      // where the shore is a cliff (chalk white) or a wide beach (sand)
+    const p = P(q[1], q[2]); c.fillStyle = q[0] === 'cliff' ? 'rgba(240,238,228,.32)' : 'rgba(236,212,130,.32)'; c.beginPath(); c.arc(p[0], p[1], q[3] * K, 0, 6.3); c.fill();
+  }
   // relief and woods, at half size, shaded by a rough height
   const k2 = K / 2, P2 = (lon, lat) => { const p = P(lon, lat); return [p[0] / 2, p[1] / 2]; };
   const rc = reliefCv.getContext('2d'); rc.globalCompositeOperation = 'source-over'; rc.fillStyle = '#000'; rc.fillRect(0, 0, RW, RH);

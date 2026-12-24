@@ -3,6 +3,7 @@
 // Each theatre is one edition of the campaign: its own map, chain of sectors, home bases, seasons and unit names.
 // Everything here is in longitude / latitude (east-positive; the Pacific uses 0..360 so it does not wrap at the
 // date line). defs.js turns it into battlefield coordinates. Pick one with ?front=eu|pac|mod or from the menu.
+// More of them are in eras.js and missions.js; front.js, loaded last, settles which one is being played (TH).
 const ALLY = 0, AXIS = 1;
 const FRONT_KEY = 'frontline1944.front';
 
@@ -33,7 +34,7 @@ const PAC_SEASONS = [
 
 // ---------------------------------------------------------------- Western Front: north-west Europe
 const EU_THEATRE = {
-  id: 'eu', title: 'Western Front', place: 'Europe', blurb: 'From England across the Channel to Berlin',
+  id: 'eu', title: 'Western Front', chalk: [-2400, -1500, 1300], place: 'Europe', blurb: 'From England across the Channel to Berlin',
   box: { lon0: -9, lon1: 17.7, lat0: 46.5, lat1: 55.5 },
   face: [1, -1],               // which way (along x) each side faces the enemy: the Allies look east
   base: [[-4.0, 50.72], [13.4, 52.5]],       // Allied HQ in Devon, Axis HQ at Berlin
@@ -56,6 +57,13 @@ const EU_THEATRE = {
   // mountains, hills, forests and lakes (see mapdraw.js)
   terrain: [
     ...stampLine('mtn', [[-5.4, 57.4], [-4.4, 57.1], [-3.4, 56.9], [-4.6, 56.5]], 300, 3),        // Scottish Highlands
+    ...stampLine('cliff', [[1.17, 51.19], [0.92, 51.03]], 150, 3),                               // the White Cliffs of Dover
+    ...stampLine('cliff', [[0.45, 50.83], [0.0, 50.75]], 130, 3),                                // Beachy Head
+    ...stampLine('cliff', [[-5.3, 50.15], [-4.7, 50.24]], 140, 3),                               // Cornwall
+    ...stampLine('cliff', [[0.12, 49.52], [0.68, 49.85]], 130, 3),                               // Etretat
+    ...stampLine('cliff', [[-4.2, 48.66], [-3.2, 48.68]], 140, 4),                               // the Pink Granite Coast
+    ...stampLine('cliff', [[-1.85, 49.55], [-1.7, 49.7]], 110, 2),                               // Cap de la Hague
+    ...stampLine('beach', [[-1.05, 49.34], [-0.35, 49.3]], 170, 3),                              // the Normandy beaches
     ...stampLine('hill', [[-2.3, 55.0], [-2.0, 54.2], [-1.9, 53.3]], 260, 3),                    // the Pennines
     ...stampLine('mtn', [[-3.95, 53.05], [-3.7, 52.4]], 210, 3),                                 // Snowdonia
     ...stampLine('forest', [[-1.15, 53.3], [-1.05, 53.05]], 170, 2),                             // Sherwood Forest
@@ -184,6 +192,7 @@ const PAC_THEATRE = {
     ...stampLine('mtn', [[137.5, -3.6], [141.5, -4.6], [145.0, -5.8]], 230, 3), ...stampLine('forest', [[133, -2.2], [138, -2.6], [142, -3.6], [146.5, -7.0]], 300, 3),   // New Guinea
     // the battle islands: jungle around the beaches, a peak at the far end
     ...PAC_ISLANDS.map(s => ['forest', s.c[0], s.c[1], 260]),
+    ...PAC_ISLANDS.map(s => ['cliff', +(s.c[0] - Math.cos(s.rot) * s.rx * 0.98).toFixed(2), +(s.c[1] - Math.sin(s.rot) * s.rx * 0.98).toFixed(2), 210]),      // Suicide Cliff and its like, at the far end
     ...PAC_ISLANDS.map(s => ['hill', +(s.c[0] - Math.cos(s.rot) * s.rx * 0.95).toFixed(2), +(s.c[1] - Math.sin(s.rot) * s.rx * 0.95).toFixed(2), 150])
   ],
   sectors: PAC_ISLANDS.map(s => s.name),
@@ -269,6 +278,7 @@ const MOD_THEATRE = {
     ...stampLine('hill', [[116.6, 36.3], [117.8, 36.1]], 200, 2),                   // Mount Tai
     ...stampLine('mtn', [[104.5, 33.8], [108.5, 34.0], [111.0, 33.6]], 300, 3),     // the Qinling
     ...stampLine('mtn', [[110.5, 25.2], [113.5, 25.0], [116.0, 24.6]], 240, 3), ...stampLine('hill', [[116.8, 26.5], [118.0, 28.0]], 240, 2),   // Nanling, Wuyi
+    ...MOD_ISLANDS.filter(s => s.c).map(s => ['cliff', +(s.c[0] - Math.cos(s.rot) * s.rx).toFixed(2), +(s.c[1] - Math.sin(s.rot) * s.rx).toFixed(2), 170]),
     ...stampLine('forest', [[106.0, 26.0], [110.0, 27.5], [114.0, 28.5]], 380, 3), ...stampLine('forest', [[102.0, 22.5], [105.0, 22.0]], 320, 2),
     ...stampLine('mtn', [[105.4, 19.4], [107.2, 16.4], [108.2, 14.2]], 200, 3), ...stampLine('forest', [[104.8, 18.2], [107.0, 14.5]], 260, 3),   // the Annamite range
     ...stampLine('hill', [[127.8, 40.3], [128.6, 38.4], [129.0, 36.4]], 200, 3),    // Korea's eastern ridge
@@ -482,7 +492,9 @@ function warTheatre(n) {
 const THEATRES = { eu: EU_THEATRE, pac: PAC_THEATRE, mod: MOD_THEATRE };
 // the Warlords maps are made when asked for: warN with N warlords
 function warN(id) { const m = /^war([2-8])$/.exec(id || ''); return m ? +m[1] : 0; }
-function theatreOf(id) { return THEATRES[id] || (warN(id) ? warTheatre(warN(id)) : null); }
+function theatreOf(id) {                // BATTLES: eras.js, storyTheatre: missions.js
+  return THEATRES[id] || (typeof BATTLES !== 'undefined' && BATTLES[id]) || (warN(id) ? warTheatre(warN(id)) : typeof storyTheatre === 'function' ? storyTheatre(id) : null);
+}
 
 // ---------------------------------------------------------------- custom maps (built in editor.html)
 // A custom map starts as a copy of one of the theatres above (its units, seasons and sides) with its own coastline,
@@ -514,27 +526,4 @@ function customTheatre(m) {
     str: { goal: `${m.name}: a custom battlefield. Push the front line sector by sector until the enemy headquarters falls. Click a sector on the map, then choose a vehicle.`,
       advance: 'The front line moves forward', retreat: 'The enemy pushes the front line back' }
   });
-}
-let THEATRE_ID = 'eu', CUSTOM_MAP = null;
-// a custom map someone else is hosting an online battle on (handed over by the game server, kept for this tab only)
-function netMap(id) {
-  try { if (!/[?&]join=/.test(location.search)) return null; const m = JSON.parse(sessionStorage.getItem('frontline1944.netmap')); return m && 'map-' + m.id === id && THEATRES[m.base] ? m : null; } catch (e) { return null; }
-}
-// Without a browser (the game server) the theatre is set before this file loads: FRONTLINE_FRONT = 'eu' / 'pac' /
-// 'mod', or FRONTLINE_MAP = a custom map record from the map builder.
-if (typeof FRONTLINE_MAP !== 'undefined' && FRONTLINE_MAP && THEATRES[FRONTLINE_MAP.base]) { CUSTOM_MAP = FRONTLINE_MAP; THEATRE_ID = CUSTOM_MAP.base; }
-else if (typeof FRONTLINE_FRONT !== 'undefined' && theatreOf(FRONTLINE_FRONT)) THEATRE_ID = FRONTLINE_FRONT;
-else try {
-  const q = new URLSearchParams(location.search).get('front'), s = q || localStorage.getItem(FRONT_KEY);
-  if (s && s.startsWith('map-')) CUSTOM_MAP = loadMaps().find(m => 'map-' + m.id === s) || netMap(s);
-  if (CUSTOM_MAP) THEATRE_ID = CUSTOM_MAP.base;
-  else if (s && theatreOf(s)) THEATRE_ID = s;
-  if (q && (theatreOf(q) || CUSTOM_MAP)) localStorage.setItem(FRONT_KEY, q);
-} catch (e) { }
-const TH = CUSTOM_MAP ? customTheatre(CUSTOM_MAP) : theatreOf(THEATRE_ID);
-function switchTheatre(id) {
-  if (!theatreOf(id) && !(id.startsWith('map-') && loadMaps().some(m => 'map-' + m.id === id))) return;
-  try { localStorage.setItem(FRONT_KEY, id); } catch (e) { }
-  const q = new URLSearchParams(location.search); q.delete('front'); q.set('front', id);
-  location.replace(location.pathname + '?' + q.toString());
 }

@@ -42,13 +42,20 @@ function sdf(x, z) { return fsamp(SDF.d, x, z); }
 // unit vector pointing inland
 function sdGrad(x, z) { const gx = sdf(x + 30, z) - sdf(x - 30, z), gz = sdf(x, z + 30) - sdf(x, z - 30), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
 function terrainH(x, z) {
+  if (SPACE) return -1000;
   const d = sdf(x, z);
   if (d <= 0) return Math.max(d * 0.07, -25);
   const k = Math.min(d / 250, 1);
-  let h = Math.min(d * 0.07, 7) + k * (Math.sin(x * 0.011) * Math.cos(z * 0.013) + 1) * 2.5
-    + k * (Math.sin(x * 0.003 + 2) * Math.sin(z * 0.004) + 1) * 4;
+  const be = fsamp(FEAT.b, x, z), sl = 0.07 - 0.035 * be;                          // a beach slopes gently, with room to fight on
+  let h = Math.min(d * sl, 7) + k * (1 - be * 0.8) * (Math.sin(x * 0.011) * Math.cos(z * 0.013) + 1) * 2.5
+    + k * (1 - be * 0.8) * (Math.sin(x * 0.003 + 2) * Math.sin(z * 0.004) + 1) * 4;
   const m = fsamp(FEAT.m, x, z), hl = fsamp(FEAT.hl, x, z);
   if (m > 0.003 || hl > 0.003) h += Math.min(d / 160, 1) * reliefH(m, hl, x, z);     // mountains and hills rise from a little way inland
+  const cl = fsamp(FEAT.c, x, z);
+  if (cl > 0.003) {                    // a cliff: straight up out of the water, then a long slope back down inland
+    const q = clamp((d - 2 - 6 * vnoise(x / 26, z / 26)) / 7, 0, 1);
+    h += q * q * (3 - 2 * q) * cl * CLIFF_H * (0.85 + 0.3 * vnoise(x / 90 + 5, z / 90));
+  }
   for (const a of AIRPORT) {           // airfields are graded flat
     const o = Math.max(Math.abs(x - a.x) - 215, Math.abs(z - a.z) - 85);
     if (o < 90) { const f = o <= 0 ? 1 : 1 - o / 90; h = h + (13 - h) * f * f * (3 - 2 * f); }
@@ -82,13 +89,19 @@ function reliefSpots(px, k) {
   return out;
 }
 const FEAT = (function () {
-  const w = SDF.w, h = SDF.h, n = w * h, k = 1 / SDF.cell, out = { m: new Float32Array(n), hl: new Float32Array(n), f: new Float32Array(n) };
+  const w = SDF.w, h = SDF.h, n = w * h, k = 1 / SDF.cell, out = { m: new Float32Array(n), hl: new Float32Array(n), f: new Float32Array(n), c: new Float32Array(n), b: new Float32Array(n) };
+  if (TERRAIN.some(s => s[0] === 'cliff')) out.c = rasterCoast(w, h, TERRAIN, sdfPx, k, 'cliff');
+  if (TERRAIN.some(s => s[0] === 'beach')) { out.b = rasterCoast(w, h, TERRAIN, sdfPx, k, 'beach'); for (let i = 0; i < n; i++) out.c[i] *= 1 - out.b[i]; }
+  for (const H of HOME) rasterSpot(w, h, (H.dock.x + MAP.x) * k, (H.dock.z + MAP.z) * k, 22, (i, t) => { out.c[i] *= t < 0.6 ? 0 : (t - 0.6) / 0.4; });   // no cliff over a harbour
   if (!TERRAIN.some(s => s[0] === 'mtn' || s[0] === 'hill' || s[0] === 'forest')) return out;
   const r = rasterRelief(w, h, TERRAIN, sdfPx, k, reliefSpots(p => [(p.x + MAP.x) * k, (p.z + MAP.z) * k], k));
   const f = rasterForest(w, h, TERRAIN, sdfPx, k);
   for (let i = 0; i < n; i++) { out.m[i] = Math.round(r.m[i]) / 255; out.hl[i] = Math.round(r.hl[i]) / 255; out.f[i] = SDF.d[i] > 30 ? Math.round(f[i]) / 255 : 0; }
   return out;
 })();
+// too steep to drive (or be landed) on: the face of a cliff
+function cliffAt(x, z) { return fsamp(FEAT.c, x, z); }
+function cliffFace(x, z) { const d = sdf(x, z); return d > -14 && d < 17 && cliffAt(x, z) > 0.3; }
 // what the ground is like at a spot (0..1): forest cover, and how rough it is to drive over
 function forestAt(x, z) { return fsamp(FEAT.f, x, z); }
 function roughAt(x, z) { return Math.min(1, fsamp(FEAT.m, x, z) + fsamp(FEAT.hl, x, z) * 0.3); }
@@ -184,11 +197,11 @@ const World = {
   },
 
   get info() { return SEASONS[this.season]; },
-  get remaining() { return Math.max(0, SEASON_LEN - this.seasonT); },
+  get remaining() { return SEASONS.length < 2 ? SEASON_LEN : Math.max(0, SEASON_LEN - this.seasonT); },
 
   update(dt) {
     this.seasonT += dt;
-    if (this.seasonT >= SEASON_LEN) {
+    if (this.seasonT >= SEASON_LEN && SEASONS.length > 1) {
       this.seasonT = 0; this.season = (this.season + 1) % SEASONS.length;
       if (this.onSeason) this.onSeason(this.info);
       if (this.info.ice) this.spawnIcebergs();

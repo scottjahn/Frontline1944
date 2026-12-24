@@ -21,9 +21,14 @@ function playSfx(type, pos) {
   if (!actx) return;
   const d = pos ? pos.distanceTo(camera.position) : 0;
   const vol = type === 'nuke' ? Math.max(0.5, clamp(1 - d / 4000, 0, 1)) : clamp(1 - d / 900, 0, 1); if (vol <= 0.02) return;
+  if (SPACE && type === 'gun') {             // lasers: a quick falling chirp
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.type = 'sawtooth'; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(260, t + 0.09);
+    g.gain.setValueAtTime(0.028 * vol, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.1); o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + 0.11); return;
+  }
   const src = actx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
   const f = actx.createBiquadFilter(), g = actx.createGain(), t = actx.currentTime;
-  const cfg = { gun: [1800, 0.05, 0.06], shell: [500, 0.25, 0.22], boom: [160, 0.9, 0.5], splash: [900, 0.4, 0.12], nuke: [90, 3.8, 0.95] }[type];
+  const cfg = { gun: [1800, 0.05, 0.06], shell: [500, 0.25, 0.22], boom: [160, 0.9, 0.5], splash: [900, 0.4, 0.12], nuke: [90, 3.8, 0.95] }[type].slice();
+  if (TH.medieval && type === 'gun') { cfg[0] = 3200; cfg[1] = 0.12; cfg[2] = 0.025; }        // arrows only swish
   f.type = 'lowpass'; f.frequency.value = cfg[0];
   g.gain.setValueAtTime(cfg[2] * vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + cfg[1]);
   src.connect(f); f.connect(g); g.connect(actx.destination); src.start(t, Math.random() * 0.5, cfg[1] + 0.05);
@@ -64,7 +69,7 @@ function boomFx(pos, size) {
   fxSpawn(pos, 0x2e2e2e, size * 0.4, size * 1.5, 1.8, 7, 0.6);
   playSfx(size > 12 ? 'boom' : 'shell', pos);
 }
-function splashLocal(pos, size) { TC.set(pos.x, World.water, pos.z); fxSpawn(TC, 0xffffff, size * 0.25, size, 0.7, 9, 0.75); playSfx('splash', pos); }
+function splashLocal(pos, size) { if (SPACE) return; TC.set(pos.x, World.water, pos.z); fxSpawn(TC, 0xffffff, size * 0.25, size, 0.7, 9, 0.75); playSfx('splash', pos); }
 function smokeFx(pos, size, col) { fxSpawn(pos, col || 0x222222, size * 0.5, size * 2.2, 2.6, 7, 0.5); }
 
 // -------------------------------------------------------------- messages
@@ -105,7 +110,7 @@ function makeView(u) {
   // painted as its own side's vehicle (buildings: as its army's), banded in the colour of the army fielding it
   const d = u.def, k = d.team !== undefined ? d.team : KIT[u.team], v = { mesh: buildModel(d, k), team: k, people: [], chute: null, fxT: rnd(0, 1), seen: 0 };
   scene.add(v.mesh); views.set(u.id, v);
-  if (d.domain === 'bld' && d.model !== 'dock') addPeople(u, v);
+  if (d.domain === 'bld' && d.model !== 'dock' && d.model !== 'seafort' && !(d.model === 'hq' && SEA_AT(u.team)) && d.people) addPeople(u, v);
   return v;
 }
 function addPeople(u, v) {
@@ -116,6 +121,7 @@ function addPeople(u, v) {
     v.people.push({ mesh: m, a: rnd(0, 6.28), r: d.model === 'aagun' ? rnd(2, 3.2) : d.radius + rnd(1.5, 7), sp: (d.model === 'aagun' ? 0.15 : rnd(0.12, 0.3)) * (Math.random() < 0.5 ? -1 : 1) });
   }
 }
+const RIDE = { y: 0, pitch: 0, roll: 0 };
 const CHUTE_GEO = new THREE.SphereGeometry(7, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
 const CHUTE_MAT = new THREE.MeshLambertMaterial({ color: 0xf2efe2, side: THREE.DoubleSide });
 function syncUnit(u, v, dt) {
@@ -123,9 +129,22 @@ function syncUnit(u, v, dt) {
   if (v.team !== u.team) { v.team = u.team; if (m.userData.teamMat) m.userData.teamMat.color.setHex(TEAM_COL[u.team]); }   // defected
   if (d.domain === 'bld') { m.rotation.y = u.yaw; m.scale.y = Math.max(0.04, u.built); }
   else m.rotation.set(-u.pitch, u.yaw, u.roll, 'YXZ');
+  if (d.domain === 'sea' && !SPACE) {            // she rides the swell (drawn only: the rules' sea is flat), less the deeper she is
+    const near = camera.position.distanceTo(u.pos), k = (1 - (u.dive || 0) * 0.85) * clamp(1.5 - near / 1000, 0, 1);
+    if (k > 0) { const w = Waves.ride(u, RIDE); m.position.y += w.y * k; m.rotation.set(-u.pitch - w.pitch * k, u.yaw, u.roll + w.roll * k, 'YXZ'); }
+    if (dt > 0 && near < 700 && Math.abs(u.speed) > 5 && !(u.dive > 0.4)) {     // foam at the bow and a wake astern
+      v.wakeT = (v.wakeT || 0) - dt;
+      if (v.wakeT <= 0) {
+        v.wakeT = 0.22; const L = (d.len || 5) * 0.5, sy = Math.sin(u.yaw) * Math.sign(u.speed), cy = Math.cos(u.yaw) * Math.sign(u.speed), B = (d.beam || 3) * 0.4;
+        fxSpawn(TC.set(u.pos.x - sy * L, World.water + 0.1, u.pos.z - cy * L), 0xf4fbff, B * 0.6, B * 1.5, 2.2, 0, 0.32);
+        if (d.len > 15) for (const s of [1, -1]) fxSpawn(TC.set(u.pos.x + sy * L * 0.82 + cy * B * 0.7 * s, World.water + 0.3, u.pos.z + cy * L * 0.82 - sy * B * 0.7 * s), 0xffffff, B * 0.2, B * 0.62, 0.8, 0.4, 0.45);
+      }
+    }
+  }
   const ts = m.userData.turrets;
   if (ts) { const want = u.aimYaw - u.yaw; for (const t of ts) t.rotation.y += angDiff(want, t.rotation.y) * Math.min(1, dt * 5); }
   if (m.userData.rotor) m.userData.rotor.rotation.y += dt * 24;
+  if (m.userData.anim) m.userData.anim(u, v, dt, time);
   if (m.userData.jet) animJet(u, v, m.userData, d, dt, time);
   if (dt > 0) damageView(u, v, dt);
   const sl = m.userData.soldiers;
@@ -169,6 +188,7 @@ function wreckUnit(u) {
     o.material = WRECK_MAT[(i++) % 3];
   });
   const w = { id: u.id, mesh: m, def: d, t: 0, k: 0, smokeFor: rnd(25, 45), smokeT: 0, vel: u.vel.clone(), state: 'burn', spin: rnd(-2.5, 2.5), yaw: u.yaw, pitch: u.pitch, roll: u.roll, tRoll: rnd(0.25, 0.6) * (Math.random() < 0.5 ? -1 : 1), baseY: u.pos.y };
+  if (TH.medieval && d.domain === 'land') w.smokeFor = 0;
   if (d.domain === 'air') w.state = 'fall';
   else if (d.domain === 'sea') w.state = 'sink';
   else if (d.domain === 'bld') { m.scale.y = 0.28; m.rotation.z = rnd(-0.06, 0.06); }
@@ -212,7 +232,8 @@ function updateDebris(dt) {
   for (let i = debris.length - 1; i >= 0; i--) {
     const b = debris[i], o = b.o; b.t += dt;
     if (b.state === 'fall') {
-      b.vel.y -= 32 * dt; b.vel.multiplyScalar(1 - (b.small ? 0.5 : 0.3) * dt);
+      if (!SPACE) b.vel.y -= 32 * dt; else if (b.t > (b.small ? 4 : 14)) { dropDebris(b); continue; }
+      b.vel.multiplyScalar(1 - (b.small ? 0.5 : 0.3) * dt);
       o.position.addScaledVector(b.vel, dt);
       o.rotation.x += b.spin.x * dt; o.rotation.y += b.spin.y * dt; o.rotation.z += b.spin.z * dt;
       if (b.burn > b.t) {
@@ -363,6 +384,13 @@ function clearWreck(id) {
 function updateWrecks(dt) {
   for (const w of wrecks) {
     w.t += dt; const m = w.mesh;
+    if (SPACE) {                               // no ground to fall to and no sea to sink in: she drifts, burning, and then goes up
+      const big = w.def.len || 0, life = big ? 5 + big * 0.06 : w.def.domain === 'bld' ? 1e9 : 1.6;
+      m.position.addScaledVector(w.vel, dt); w.vel.multiplyScalar(1 - 0.12 * dt); w.roll += (big ? w.tRoll * 0.25 : w.spin) * dt; w.pitch += (big ? 0.03 : 0.5) * w.tRoll * dt; if (w.def.domain !== 'bld') m.rotation.set(-w.pitch, w.yaw, w.roll, 'YXZ');
+      w.smokeT -= dt; if (w.smokeT <= 0 && w.t < 60) { w.smokeT = big ? 0.3 : 0.07; const r = big * 0.35 || 2; TC.set(rnd(-0.3, 0.3) * r, rnd(-0.2, 0.3) * r, rnd(-1, 1) * r).applyEuler(m.rotation).add(m.position); fxSpawn(TC, Math.random() < 0.6 ? 0xff8a30 : 0xffd070, big ? 3 : 1, big ? 9 : 3, 0.6); }
+      if (w.t > life) { boomFx(m.position, big ? big * 0.7 : 12); chunks(m.position, 8, big ? 2 : 0.5, w.vel, big ? 24 : 12); clearWreck(w.id); break; }
+      continue;
+    }
     if (w.state === 'fall') {
       w.vel.y -= 32 * dt; w.vel.x *= 1 - 0.25 * dt; w.vel.z *= 1 - 0.25 * dt;
       m.position.addScaledVector(w.vel, dt); w.roll += w.spin * dt; w.pitch = Math.max(-1.1, w.pitch - 0.5 * dt);
@@ -410,11 +438,22 @@ const PMAT = {
 };
 PMAT.cluster = new THREE.MeshLambertMaterial({ color: 0x5a5a3a }); PMAT.fire = new THREE.MeshLambertMaterial({ color: 0x8a2a1a });
 PMAT.guided = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 }); PMAT.depth = new THREE.MeshLambertMaterial({ color: 0x2a3a4a });
+// what the other eras shoot: arrows, bolts, stones, dragon fire, lasers and plasma (p.look, from the weapon that fired it)
+const PLOOK = {
+  arrow: [new THREE.BoxGeometry(0.07, 0.07, 1.7), new THREE.MeshLambertMaterial({ color: 0x6b4a2a })], bolt: [new THREE.CylinderGeometry(0.05, 0.13, 3.6, 5).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x54381f })],
+  stone: [new THREE.DodecahedronGeometry(0.75, 0), new THREE.MeshLambertMaterial({ color: 0x7d776a })], none: [new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ visible: false })],
+  flame: [new THREE.SphereGeometry(0.9, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.7 })], fireball: [new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb040 })],
+  laser: [new THREE.BoxGeometry(0.22, 0.22, 9), [0xff4a4a, 0x7dff5a].map(c => new THREE.MeshBasicMaterial({ color: c }))], plasma: [new THREE.SphereGeometry(1.15, 8, 6), [0x6fc8ff, 0xc77bff].map(c => new THREE.MeshBasicMaterial({ color: c }))]
+};
+function projMesh(p) { const k = PLOOK[p.look]; return k ? new THREE.Mesh(k[0], Array.isArray(k[1]) ? k[1][p.team === AXIS ? 1 : 0] : k[1]) : new THREE.Mesh(PGEO[p.kind], PMAT[p.kind]); }
 function syncProjs(dt) {
   for (const p of projs) {
     let v = projViews.get(p.id);
-    if (!v) { v = { mesh: new THREE.Mesh(PGEO[p.kind], PMAT[p.kind]), wake: 0, seen: 0 }; scene.add(v.mesh); projViews.set(p.id, v); }
+    if (!v) { v = { mesh: projMesh(p), wake: 0, seen: 0 }; scene.add(v.mesh); projViews.set(p.id, v); }
     v.seen = viewFrame; v.mesh.position.copy(p.pos); T3.copy(p.pos).add(p.vel); v.mesh.lookAt(T3);
+    if (dt > 0 && (p.look === 'flame' || p.look === 'fireball' || p.look === 'plasma') && p.pos.distanceToSquared(camera.position) < 810000) {
+      v.wake -= dt; if (v.wake <= 0) { v.wake = 0.05; if (p.look === 'plasma') fxSpawn(p.pos, p.team === AXIS ? 0xa040ff : 0x3a9aff, 1.1, 0.3, 0.25, 0, 0.5); else { fxSpawn(p.pos, 0xff7a18, p.look === 'flame' ? 1 : 1.6, p.look === 'flame' ? 2.8 : 3, 0.35, 2, 0.7); if (Math.random() < 0.3) fxSpawn(p.pos, 0x2a2420, 1, 3.4, 0.9, 5, 0.35); } }
+    }
     if (dt > 0 && (p.kind === 'aam' || (p.kind === 'torpedo' && p.swim))) {
       v.wake -= dt;
       if (v.wake <= 0 && p.kind === 'aam') { v.wake = 0.05; fxSpawn(p.pos, 0xe6e6e0, 0.7, 3.2, 0.8, 1, 0.5); }
@@ -433,8 +472,8 @@ function lightCss(t) { const c = TEAM_COL[t]; return `rgb(${(c >> 16) + 255 >> 1
 // which way a capture point's progress bar is heading, and in whose colour
 function progCss(p, light) { const t = WAR ? p.by : p.prog > 0 ? ALLY : AXIS; return t < 0 ? '#ccc' : light ? lightCss(t) : TEAM_CSS[t]; }
 // Warlords: what an army is called on screen (its player's name, or its colour)
-function lordName(t) { const r = (Online.roster || []).find(q => q[2] === t); return r ? r[1] : t === me.team ? 'You' : TEAM_NAME[t] + ' warlord'; }
-function lordLabel(t) { const n = lordName(t); return n.endsWith(' warlord') ? n : `${n} (${TEAM_NAME[t]})`; }
+function lordName(t) { if (SKIRMISH) return SIDE_PL[t][0].toUpperCase() + SIDE_PL[t].slice(1); const r = (Online.roster || []).find(q => q[2] === t); return r ? r[1] : t === me.team ? 'You' : TEAM_NAME[t] + ' warlord'; }
+function lordLabel(t) { const n = lordName(t); return SKIRMISH || n.endsWith(' warlord') ? n : `${n} (${TEAM_NAME[t]})`; }
 function initPoints() {
   for (const p of POINTS) {
     const b = new THREE.Mesh(BEAM_GEO, new THREE.MeshBasicMaterial({ color: ownerHex(p.owner), transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide }));
@@ -469,12 +508,12 @@ function refreshFront() {
 function onControl(u) {
   focus = u.pos; focusDef = u.def; camYaw = u.yaw; camPitch = u.def.domain === 'air' && !u.def.heli ? 0 : -0.12;
   $('vname').textContent = u.def.name;
-  $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
+  $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : TH.kinds && TH.kinds[u.def.domain] ? TH.kinds[u.def.domain] : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
   const alt = altOf(u);
   $('w2row').style.display = alt ? 'flex' : 'none'; if (alt) $('w2n').textContent = alt.label;
   $('w1n').textContent = u.def.gun ? u.def.gunLabel || (u.def.gun.kind === 'shell' ? 'Main guns' : 'Machine guns') : 'Unarmed';
   const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!(u.def.sub || u.def.gunship || u.def.combo)); tc.classList.toggle('noalt', !alt);
-  tc.classList.toggle('air', u.def.domain === 'air');
+  tc.classList.toggle('air', u.def.domain === 'air' && !TH.noChutes);
   if (alt) $('tAlt').textContent = alt.label.split(' ')[0];
   $('tDive').textContent = diveLabel(u);
   if (pendingDeploy) { const p = pendingDeploy; pendingDeploy = null; enterBattle(p.id, p.col, p.first, u); }
@@ -520,7 +559,7 @@ function computeAim() {
     const r = u.def.len ? u.def.len * 0.4 : u.def.radius * 1.3;
     if (TC.lengthSq() - t * t < r * r) best = t;
   }
-  for (let t = 10; t < best; t += 10) {
+  for (let t = 10; t < best && !SPACE; t += 10) {
     TC.copy(o).addScaledVector(aimDir, t);
     if (TC.y < ground(TC.x, TC.z)) { best = t; break; }
   }
@@ -559,16 +598,17 @@ function fillControls() {
 function updateCamera(dt) {
   if (state === 'menu') {
     const a = performance.now() * 0.00006, B = BASE[me.team];
-    const q = WAR ? (selCol < 0 ? { x: B.x, y: terrainH(B.x, B.z), z: B.z } : POINTS[selCol]) : selCol < 0 ? ENG[1] : PT(selCol, 1); camera.position.set(q.x + Math.sin(a) * 380, q.y + 150, q.z + Math.cos(a) * 380);
+    const q = WAR ? (selCol < 0 || !POINTS[selCol] ? { x: B.x, y: SEA_AT(me.team) ? 0 : terrainH(B.x, B.z), z: B.z } : POINTS[selCol]) : selCol < 0 ? ENG[1] : PT(selCol, 1); camera.position.set(q.x + Math.sin(a) * 380, q.y + 150, q.z + Math.cos(a) * 380);
     camera.lookAt(q.x, q.y + 10, q.z); return;
   }
+  if (TH.story && Story.view) { const v = Story.view; camera.position.set(v[0], v[1], v[2]); camera.lookAt(v[3], v[4], v[5]); return; }
   if (!focus) return;
   const d = focusDef; fov += ((input.zoom ? 17 : 60) - fov) * Math.min(1, dt * 10);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
   const lim = d.domain === 'air' && !d.heli ? 1.3 : 1.0; camPitch = clamp(camPitch, -lim, lim);
   fwd(camYaw, camPitch, aimDir);
   const p = focus; camera.position.set(p.x, p.y + d.camH, p.z).addScaledVector(aimDir, -d.camDist);
-  const g = ground(camera.position.x, camera.position.z) + 1.5; if (camera.position.y < g) camera.position.y = g;
+  const g = ground(camera.position.x, camera.position.z) + (d.domain === 'sea' ? 3 : 1.5); if (camera.position.y < g) camera.position.y = g;
   T1.copy(camera.position).addScaledVector(aimDir, 100); camera.lookAt(T1);
 }
 
@@ -582,7 +622,8 @@ function statLine(d, load) {
 function renderShop() {
   $('shopMoney').textContent = '$' + Math.floor(me.money).toLocaleString();
   const tabs = $('tabs'); tabs.innerHTML = '';
-  for (const t of Object.keys(SHOP)) {
+  const shopTabs = Object.keys(SHOP).filter(t => SHOP[t].length && !(t === 'Buildings' && SEA_AT(me.team))); if (!shopTabs.includes(shopTab)) shopTab = shopTabs[0];
+  for (const t of shopTabs) {
     const b = document.createElement('button'); b.className = 'tab' + (t === shopTab ? ' on' : ''); b.textContent = t;
     b.onclick = () => { shopTab = t; renderShop(); }; tabs.append(b);
   }
@@ -617,6 +658,7 @@ function buy(id, command) {
   if (buyFor(me, id, selCol)) renderShop();
 }
 function toggleShop(on) {
+  if (TH.story) return;                    // missions have no quartermaster
   if (on && state === 'playing') {
     state = 'shop'; $('shop').classList.add('on'); if (document.exitPointerLock) document.exitPointerLock(); input.fire = false; input.zoom = false;
     $('shopSub').textContent = Online.on ? 'The battle carries on while you shop: your vehicle keeps going.' : 'The battle is paused.'; renderShop();
@@ -632,41 +674,49 @@ function frontCol() {
   return c;
 }
 function canDeployIn(c) {
-  if (WAR) return c < 0 || (POINTS[c] && POINTS[c].owner === me.team);
+  if (WAR) return c < 0 || !!(POINTS[c] && (POINTS[c].owner === me.team || onBeach(c)));
   const t = me.team, home = t === ALLY ? c <= 0 : c === COLS - 1, next = frontCol() + (t === ALLY ? 1 : -1);
   return home || POINTS.some(p => secOf(p) === c && p.owner === t) || (TH.islands && c === next && c >= 0 && c < COLS);
 }
+// D-Day: the attackers can run in to any beach that is still in enemy hands
+function onBeach(c) { return !!(WAR && TH.landing && TH.landing.team === me.team && POINTS[c] && POINTS[c].beach && POINTS[c].owner !== me.team); }
 // islands: picking a sector the Allies hold nothing in means an amphibious landing there
 function isLanding(c) { return !WAR && TH.islands && c >= 0 && !POINTS.some(p => secOf(p) === c && p.owner === me.team); }
 function secPoints(c) { return WAR ? (c < 0 ? [] : [POINTS[c]]) : POINTS.filter(p => secOf(p) === c); }
 function openMenu() {
+  if (TH.story) return Story.pause();
   if (!canDeployIn(selCol)) selCol = frontCol();
   $('menu').classList.add('on'); if (document.exitPointerLock) document.exitPointerLock(); input.fire = false; input.zoom = false; renderMenu();
 }
 function toggleMap(on) {
   if (on && state === 'playing') { state = 'map'; openMenu(); }
+  else if (!on && state === 'map' && TH.story) Story.resume();
   else if (!on && state === 'map') { state = 'playing'; $('menu').classList.remove('on'); }
 }
 function renderMenu() {
   const a = Account.data, mode = state;
-  $('menuTitle').textContent = mode === 'dead' ? 'Vehicle lost' : mode === 'map' ? (WAR ? 'Battle map' : 'Campaign map') : WAR ? 'Warlords' : (TH.game || 'Frontline 1944');
-  const where = WAR ? 'your base or a point you hold' : 'a sector on the map';
+  $('menuTitle').textContent = mode === 'dead' ? 'Vehicle lost' : mode === 'map' ? (WAR ? 'Battle map' : 'Campaign map') : LORDS ? 'Warlords' : (TH.game || 'Frontline 1944');
+  const where = TH.landing && TH.landing.team === me.team ? 'the fleet, a beach or a point you hold' : WAR ? 'your base or a point you hold' : 'a sector on the map';
   $('menuSub').textContent = mode === 'dead' ? `The wreck stays where it fell. Pick ${where} and a vehicle to rejoin the battle.`
-    : mode === 'map' ? (Online.on ? 'The battle carries on. Redeploy to another sector or visit the Armory.' : 'The battle is paused. Redeploy to another sector, visit the Armory, or end the operation and bank your credits.')
-      : Online.code ? (WAR ? `Warlords battle ${Online.code} on the game server: you lead the ${TEAM_NAME[me.team]} army. Most score when the clock runs out wins. Pick ${where} and a vehicle.`
+    : mode === 'map' ? (Online.on ? 'The battle carries on. Redeploy to another sector or visit the Armory.' : 'The battle is paused. Redeploy to another sector, visit the Armory, or end the ' + (SKIRMISH ? 'battle' : 'operation') + ' and bank your credits.')
+      : Online.code ? (LORDS ? `Warlords battle ${Online.code} on the game server: you lead the ${TEAM_NAME[me.team]} army. Most score when the clock runs out wins. Pick ${where} and a vehicle.`
         : `Battle ${Online.code} on the game server. Pick ${where} and a vehicle to join the fight.`) : TH.str.goal;
   const ft = $('frontTabs'); ft.innerHTML = '';
-  for (const k of Object.keys(THEATRES)) {
-    const T = THEATRES[k], b = document.createElement('button'); b.className = 'tab' + (k === TH.id ? ' on' : '');
+  {                                                         // the war's real events, one mission after another
+    const b = document.createElement('button'); b.className = 'tab story'; b.innerHTML = '★ Story of the War<small></small>'; b.querySelector('small').textContent = Story.progress();
+    b.disabled = mode !== 'menu' || !!Online.code; b.onclick = () => Story.list(); ft.append(b);
+  }
+  for (const k of Object.keys(THEATRES).concat(Object.keys(BATTLES))) {
+    const T = THEATRES[k] || BATTLES[k], b = document.createElement('button'); b.className = 'tab' + (k === TH.id ? ' on' : '');
     b.innerHTML = `${T.title}<small></small>`; b.querySelector('small').textContent = T.blurb;
     b.disabled = (mode !== 'menu' || Online.code) && k !== TH.id; if (b.disabled) b.title = Online.code ? 'Leave the online battle first' : 'End the operation first';
     b.onclick = () => { if (k !== TH.id && !b.disabled) switchTheatre(k); }; ft.append(b);
   }
   {                                                         // Warlords: everyone for themselves
-    const b = document.createElement('button'); b.className = 'tab' + (WAR ? ' on' : '');
+    const b = document.createElement('button'); b.className = 'tab' + (LORDS ? ' on' : '');
     b.innerHTML = 'Warlords<small>Everyone for themselves</small>';
-    b.disabled = (mode !== 'menu' || Online.code) && !WAR; if (b.disabled) b.title = Online.code ? 'Leave the online battle first' : 'End the operation first';
-    b.onclick = () => { if (!WAR && !b.disabled) switchTheatre('war4'); }; ft.append(b);
+    b.disabled = (mode !== 'menu' || Online.code) && !LORDS; if (b.disabled) b.title = Online.code ? 'Leave the online battle first' : 'End the operation first';
+    b.onclick = () => { if (!LORDS && !b.disabled) switchTheatre('war4'); }; ft.append(b);
   }
   if (!Online.code && !WAR) for (const m of loadMaps()) {               // maps built in the map builder
     const k = 'map-' + m.id, b = document.createElement('button'); b.className = 'tab' + (k === TH.id ? ' on' : '');
@@ -681,9 +731,9 @@ function renderMenu() {
   $('acct').innerHTML = `<b>${a.credits.toLocaleString()}</b> credits` + (mode !== 'menu' ? ` <i>+${me.stats.credits.toLocaleString()} this battle</i>` : '') + `<small>${a.battles} battles · ${a.wins} won · ${a.kills} kills · ${a.campaigns} campaigns won</small>`;
   const sec = secPoints(selCol), held = sec.filter(p => p.owner === me.team).length;
   if (WAR) {
-    $('sectorInfo').innerHTML = (selCol < 0 ? 'Deploying at <b>your base</b> · runway and harbour' : `Deploying at <b>${POINTS[selCol].name}</b>`) +
-      ' · click a point you hold on the map to deploy there';
-    if (mode === 'menu' && !Online.code) {                  // single player: how many armies
+    $('sectorInfo').innerHTML = (selCol < 0 ? (SEA_AT(me.team) ? 'Deploying with <b>your fleet</b>' : 'Deploying at <b>your base</b>' + (TH.noRunway ? '' : ' · runway and harbour')) : onBeach(selCol) ? `Landing at <b>${POINTS[selCol].name}</b> · ground forces go in by landing craft` : `Deploying at <b>${POINTS[selCol].name}</b>`) +
+      (TH.landing && TH.landing.team === me.team ? ' · click a beach on the map to land there' : ' · click a point you hold on the map to deploy there') + (TH.goalLine ? ` · <b>${TH.goalLine(POINTS.map(p => p.owner))}</b>` : '');
+    if (LORDS && mode === 'menu' && !Online.code) {                  // single player: how many armies
       const row = document.createElement('div'); row.className = 'warN'; row.innerHTML = '<span>Armies</span>';
       for (let k = 2; k <= 8; k++) { const b = document.createElement('button'); b.className = 'tab' + (k === NTEAMS ? ' on' : ''); b.textContent = k; b.onclick = () => { if (k !== NTEAMS) switchTheatre('war' + k); }; row.append(b); }
       $('sectorInfo').append(row);
@@ -693,7 +743,8 @@ function renderMenu() {
     : (selCol < 0 ? `Deploying in <b>${HOME_NAME}</b>` : `Deploying in the <b>${SECTORS[selCol]}</b> sector`) + ` · ${held} of ${sec.length} points held` + (selCol === frontCol() ? ' · front line' : '') + (selCol < 0 ? ' · home runway and harbour' : '');
   const tabs = $('menuTabs'); tabs.innerHTML = '';
   if ((menuTab === 'Hangar' || menuTab === 'Battle setup') && Online.code) menuTab = 'Deploy';
-  for (const t of !Online.code ? ['Deploy', 'Hangar', 'Battle setup', 'Armory', 'Play together'] : ['Deploy', 'Armory', 'Play together']) {
+  if (menuTab === 'Hangar' && TH.only) menuTab = 'Deploy';
+  for (const t of !Online.code ? ['Deploy'].concat(TH.only ? [] : ['Hangar'], ['Battle setup', 'Armory', 'Play together']) : ['Deploy', 'Armory', 'Play together']) {
     const b = document.createElement('button'); b.className = 'tab' + (t === menuTab ? ' on' : ''); b.textContent = t;
     b.onclick = () => { menuTab = t; renderMenu(); }; tabs.append(b);
   }
@@ -713,7 +764,7 @@ function renderMenu() {
     if (Online.on && Online.host && mode !== 'menu') mk('End the battle for everyone and bank credits', true, () => Online.send({ t: 'end' }));
     else if (Online.on && mode !== 'menu') mk('Leave the battle and bank credits', true, () => { Online.ws.close(); Online.on = false; showOver(); });
     else mk('Back to single player', true, () => Online.leave());
-  } else if (mode !== 'menu') mk(WAR ? 'End the match and bank credits' : 'End operation and bank credits', true, () => endBattle());
+  } else if (mode !== 'menu') mk(SKIRMISH ? 'End the battle and bank credits' : WAR ? 'End the match and bank credits' : 'End operation and bank credits', true, () => endBattle());
 }
 // ---- the Hangar: the jet workshop (where jets fly), piggyback planes, tanks and boats
 let hangarKind = 'Piggyback';
@@ -740,10 +791,11 @@ function renderSetup() {
   for (const side of [0, 1]) {
     const col = el('div', 'arm', cols);
     el('div', 'k', col, side === 0 ? 'Your side' : 'The enemy');
-    el('div', 't', col, side === 0 ? (WAR ? 'Your army' : `${SIDE_PL[me.team]} and your allies`) : (WAR ? 'Every other army' : `The ${SIDE_PL[1 - me.team]}`));
+    el('div', 't', col, side === 0 ? (LORDS ? 'Your army' : `${SIDE_PL[me.team]} and your allies`) : (LORDS ? 'Every other army' : `The ${SIDE_PL[1 - me.team]}`));
     const sr = el('div', 'grrow', col); el('span', 'lbl', sr, 'Army size');
     for (const [v, t] of FORCE_SIZES) { const b = el('button', 'tab' + (f.size[side] === v ? ' on' : ''), sr, t); b.onclick = () => { f.size[side] = v; saveForces(f); renderSetup(); }; }
     for (const br of ['Air', 'Land', 'Sea']) {
+      if (!SHOP[br].length) continue;
       const g = el('div', 'grgroup', col), head = el('div', 'k', g, br + ' vehicles'), row = el('div', 'chips', g);
       const ids = SHOP[br].filter(id => DEFS[id] && !DEFS[id].custom && DEFS[id].role !== 'airlift' && !(DEFS[id].domain === 'bld'));
       const all = el('button', 'chip all', head, 'all'); all.onclick = () => { f.off[side] = f.off[side].filter(i => !ids.includes(i)); saveForces(f); renderSetup(); };
@@ -783,14 +835,14 @@ function renderOnline() {
       head('Players');
       const list = document.createElement('div'); list.className = 'netlist';
       for (const r of Online.roster) {
-        const d = document.createElement('div'); d.className = WAR ? '' : r[2] === ALLY ? 'ally' : 'axis'; if (WAR) d.style.borderLeftColor = TEAM_CSS[r[2]];
+        const d = document.createElement('div'); d.className = LORDS ? '' : r[2] === ALLY ? 'ally' : 'axis'; if (LORDS) d.style.borderLeftColor = TEAM_CSS[r[2]];
         const unit = r[3] && units.find(u => u.id === r[3]);
         d.innerHTML = '<b></b><span></span>'; d.firstChild.textContent = r[1] + (r[0] === me.id ? ' (you)' : '');
-        d.lastChild.textContent = (WAR ? TEAM_NAME[r[2]] + ' army · ' + (KIT[r[2]] === ALLY ? 'Allied' : 'Axis') + ' vehicles · score ' + Math.round(Score[r[2]]) : SIDE_PL[r[2]]) + ' · ' + (unit ? unit.def.name : 'choosing a vehicle'); list.append(d);
+        d.lastChild.textContent = (LORDS ? TEAM_NAME[r[2]] + ' army · ' + (KIT[r[2]] === ALLY ? 'Allied' : 'Axis') + ' vehicles · score ' + Math.round(Score[r[2]]) : SIDE_PL[r[2]]) + ' · ' + (unit ? unit.def.name : 'choosing a vehicle'); list.append(d);
       }
       box.append(list);
     }
-    if (Online.on && WAR) {
+    if (Online.on && LORDS) {
       head('Your vehicles');
       const row = document.createElement('div'); row.className = 'netrow';
       for (const k of [ALLY, AXIS]) { const b = btn(`Fly the ${k === ALLY ? 'Allied' : 'Axis'} flag`, k !== KIT[me.team], () => Online.send({ t: 'kit', kit: k }), row); b.disabled = k === KIT[me.team] || !!me.unit; }
@@ -810,12 +862,12 @@ function renderOnline() {
   const name = field('Your name', 'netName', localStorage.getItem(NAME_KEY) || '', 'Shown above your vehicle to the other players');
   const save = () => { if (addr.value.trim()) localStorage.setItem(SERVER_KEY, addr.value.trim()); if (name.value.trim()) localStorage.setItem(NAME_KEY, name.value.trim().slice(0, 16)); };
   for (const i of [addr, name]) i.onkeydown = e => e.stopPropagation();
-  head(`Host a battle on the ${TH.title}`);
+  head(LORDS || !TH.war ? `Host a battle on the ${TH.title}` : `Host a battle: ${TH.title}`);
   const hrow = document.createElement('div'); hrow.className = 'netrow';
   const own = codeBox('Code (optional)'); own.title = 'Pick your own code, 3 to 8 letters or numbers. Leave it empty for a random one.';
   hrow.append(own);
   btn('Co-op: all of us vs the computer', false, () => { save(); Online.hostGame(addr.value, 'coop', own.value); }, hrow);
-  btn('Versus: Allies vs Axis', false, () => { save(); Online.hostGame(addr.value, 'pvp', own.value); }, hrow);
+  btn(`Versus: ${TEAM_NAME[ALLY]} vs ${TEAM_NAME[AXIS]}`, false, () => { save(); Online.hostGame(addr.value, 'pvp', own.value); }, hrow);
   own.onkeydown = e => e.stopPropagation();
   box.append(hrow);
   // Warlords: everyone for themselves, on a map made for the number of armies, for a set time
@@ -825,7 +877,7 @@ function renderOnline() {
     for (const [v, t] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = t; if (v === val) o.selected = true; l.lastChild.append(o); }
     wrow.append(l); return l.lastChild;
   };
-  const armies = pick('Armies', [2, 3, 4, 5, 6, 7, 8].map(k => [k, k + (k === 2 ? ' armies' : '')]), WAR ? NTEAMS : 4);
+  const armies = pick('Armies', [2, 3, 4, 5, 6, 7, 8].map(k => [k, k + (k === 2 ? ' armies' : '')]), LORDS ? NTEAMS : 4);
   const len = pick('Match', [5, 10, 15, 20, 30].map(k => [k, k + ' min']), 10);
   btn('Warlords: everyone for themselves', false, () => { save(); Online.hostGame(addr.value, 'ffa', own.value, { armies: +armies.value, len: +len.value }); }, wrow);
   box.append(wrow);
@@ -881,6 +933,7 @@ function onFoot() { return !!(me.unit && !me.unit.dead && PERSON[me.unit.def.rol
 function renderArmory() {
   const box = $('armory'); box.innerHTML = '';
   for (const br of ['air', 'land', 'sea']) {
+    if (!SHOP[BRANCH[br]].length) continue;
     const t = Account.tier(br), col = document.createElement('div'); col.className = 'arm';
     col.innerHTML = `<div class="k">${BRANCH[br]} forces</div><div class="t">Tier ${t} of ${MAX_TIER}</div>`;
     for (let n = 1; n <= MAX_TIER; n++) {
@@ -920,7 +973,7 @@ function deploy(id) {
 function enterBattle(id, col, first, u) {
   lastBought = id;
   state = 'playing'; $('menu').classList.remove('on'); $('shop').classList.remove('on'); $('hud').style.display = 'block';
-  if (first) { const s = World.info; showBanner(WAR ? (col < 0 ? 'Warlords' : secName(col)) : secName(col) + (col < 0 ? '' : ' sector'), WAR ? `You are the ${TEAM_NAME[me.team]} army. ${s.name}: ${s.desc}.` : `${s.name}. ${s.desc}`); } else showMsg(`Deployed in ${DEFS[id].name}, ${secName(col)}`, 'good');
+  if (first) { const s = World.info; showBanner(WAR ? (col < 0 ? (LORDS ? 'Warlords' : TH.game || TH.title) : secName(col)) : secName(col) + (col < 0 ? '' : ' sector'), LORDS ? `You are the ${TEAM_NAME[me.team]} army. ${s.name}: ${s.desc}.` : `${s.name}. ${s.desc}`); } else showMsg(`Deployed in ${DEFS[id].name}, ${secName(col)}`, 'good');
   if (u && u.landedAt) showMsg(`Amphibious landing! You are ashore below ${u.landedAt.name || 'the enemy capital'}.`, 'gold');
   if (!Online.code) lockPointer();
 }
@@ -931,6 +984,7 @@ function showRespawn() { openMenu(); }
 // ran out or the operation was called off. Credits are banked here; the state of the front is saved so the next
 // battle carries on from it.
 function showOver(winner) {
+  if (TH.story) return Story.over(winner);
   if (WAR) return showWarOver(winner);
   const result = winner === undefined ? null : winner === me.team ? 'won' : 'lost', st = me.stats;
   state = 'over';
@@ -955,16 +1009,18 @@ function showOver(winner) {
   setTimeout(() => $('over').classList.add('on'), result ? 2500 : 500);
 }
 // Warlords is a match of its own: it pays credits like a battle (more for a better place) and keeps no campaign map
-function showWarOver() {
+function showWarOver(winner) {
   const st = me.stats, order = TEAMS.slice().sort((a, b) => Score[b] - Score[a]), place = order.indexOf(me.team) + 1;
   state = 'over';
   $('menu').classList.remove('on'); $('shop').classList.remove('on'); if (document.exitPointerLock) document.exitPointerLock();
   const rows = [[`Enemies destroyed (${st.kills})`, st.killCr], [`Points captured in person (${st.capCr / 250})`, st.capCr], ['Battle pay', 300]];
-  const placing = Math.round(800 * (NTEAMS - place) / (NTEAMS - 1) / 50) * 50; if (placing > 0) rows.push([`Finished ${ordinal(place)} of ${NTEAMS}`, placing]);
+  const won = winner === me.team;
+  if (SKIRMISH && won) rows.push(['Victory', 1000]);
+  const placing = SKIRMISH ? 0 : Math.round(800 * (NTEAMS - place) / (NTEAMS - 1) / 50) * 50; if (placing > 0) rows.push([`Finished ${ordinal(place)} of ${NTEAMS}`, placing]);
   const total = rows.reduce((t, r) => t + r[1], 0);
-  Account.reward({ credits: total, kills: st.kills, win: place === 1, campaignWon: false, owners: null });
-  $('overTitle').textContent = place === 1 ? 'Victory' : ordinal(place) + ' place';
-  $('overSub').textContent = order.map((t, i) => `${i + 1}. ${lordLabel(t)} ${Math.round(Score[t])}`).join(' · ');
+  Account.reward({ credits: total, kills: st.kills, win: SKIRMISH ? won : place === 1, campaignWon: false, owners: null });
+  $('overTitle').textContent = SKIRMISH ? (won ? 'Victory' : winner === undefined ? 'Battle called off' : 'Defeat') : place === 1 ? 'Victory' : ordinal(place) + ' place';
+  $('overSub').textContent = (TH.goalLine ? TH.goalLine(POINTS.map(p => p.owner)) + '. ' : '') + order.map((t, i) => `${i + 1}. ${lordLabel(t)} ${Math.round(Score[t])}`).join(' · ');
   const box = $('overRows'); box.innerHTML = '';
   for (const r of rows.concat([['Credits earned', total], ['Credits in the bank', Account.data.credits]])) {
     const a = document.createElement('span'), b = document.createElement('b'); a.textContent = r[0]; b.textContent = (r[0] === 'Credits in the bank' ? '' : '+') + r[1].toLocaleString(); box.append(a, b);
@@ -977,6 +1033,7 @@ let ovCtx, miniCtx, miniBg;
 function drawOverlay() {
   const cv = $('ov'), w = cv.width, h = cv.height, c = ovCtx; c.clearRect(0, 0, w, h);
   if (state !== 'playing' && state !== 'dead' && state !== 'captive') { zoomTarget = null; return; }
+  if (TH.story) Story.draw(c, w, h);
   zoomTarget = null;
   if (input.zoom && me.unit) zoomTarget = nearestToReticle(0.1);
   for (const u of units) {
@@ -1032,7 +1089,7 @@ function drawOverlay() {
       const t = ready ? 'LOCK' : 'RELOADING'; c.strokeText(t, sx, sy - b - 5); c.fillText(t, sx, sy - b - 5);
     }
   }
-  if (state === 'playing' && me.unit && me.unit.doomed && time % 0.6 < 0.4) {
+  if (state === 'playing' && me.unit && me.unit.doomed && !TH.noChutes && time % 0.6 < 0.4) {
     c.font = '800 24px "Trebuchet MS",sans-serif'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#ff5a1e'; c.textAlign = 'center';
     const t = touchMode ? 'GOING DOWN · TAP BAIL OUT' : 'GOING DOWN · PRESS X TO BAIL OUT'; c.strokeText(t, w / 2, h * 0.24); c.fillText(t, w / 2, h * 0.24);
   }
@@ -1059,12 +1116,22 @@ function ret(c, x, y, r) {
 }
 // shared map drawing: a pre-rendered picture of the whole theatre, the front line, capture points and units
 let mapBgCv = null, campCtx = null;
+// a picture of deep space for the maps
+function starMap(w, h) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d'), R = rng32(9); c.fillStyle = '#070a18'; c.fillRect(0, 0, w, h);
+  for (const [x, y, r, k] of [[0.25, 0.3, 0.4, '#2a1450'], [0.8, 0.65, 0.45, '#0f2c50'], [0.55, 0.9, 0.3, '#3a1030']]) { const g = c.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w); g.addColorStop(0, k); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, w, h); }
+  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(255,255,255,${0.15 + R() * 0.7})`; const s = R() < 0.06 ? 2 : 1; c.fillRect(R() * w, R() * h, s, s); }
+  for (let i = 0; i < 160; i++) { c.fillStyle = 'rgba(150,135,115,.4)'; c.beginPath(); c.arc(R() * w, R() * h, 1 + R() * 3, 0, 6.3); c.fill(); }
+  return cv;
+}
 function mapBg() {
   if (mapBgCv) return mapBgCv;
+  if (SPACE) return mapBgCv = starMap(1400, 750);
   const w = 1400, h = 750; mapBgCv = document.createElement('canvas'); mapBgCv.width = w; mapBgCv.height = h; const b = mapBgCv.getContext('2d');
+  const lo = TH.mapLand || (TH.ground === 'sand' ? '#9c875a' : ''), hi = lo ? '#' + new THREE.Color(lo).multiplyScalar(1.1).getHexString() : '';      // sand, ash or snow instead of grass
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
     const wx = (x / w * 2 - 1) * MAP.x, wz = (y / h * 2 - 1) * MAP.z, t = terrainH(wx, wz);
-    b.fillStyle = t > 94 ? '#dcdcd6' : t > 34 ? '#7d735f' : t > 0.5 && forestAt(wx, wz) > 0.3 ? '#2f4c29' : t > 9 ? '#4f6b3c' : t > 0.5 ? '#46663a' : t > -3 ? '#8a8560' : t > -14 ? '#1c4a66' : '#17405a'; b.fillRect(x, y, 2, 2);
+    b.fillStyle = t > 94 ? '#dcdcd6' : t > 34 ? '#7d735f' : t > 0.5 && forestAt(wx, wz) > 0.3 ? '#2f4c29' : t > 9 ? hi || '#4f6b3c' : t > 0.5 ? lo || '#46663a' : t > -3 ? '#8a8560' : t > -14 ? '#1c4a66' : '#17405a'; b.fillRect(x, y, 2, 2);
   }
   return mapBgCv;
 }
@@ -1113,7 +1180,7 @@ function drawPilots(c, X, Z, r, names) {
 // the corner map shows the ground around you; M opens the whole campaign
 function drawMini() {
   const cv = $('mini'), w = cv.width, h = cv.height, c = miniCtx, bg = mapBg();
-  const span = 1500, spanZ = span * h / w, f = focus ? focus : WAR ? (selCol < 0 ? BASE[me.team] : POINTS[selCol]) : selCol < 0 ? ENG[1] : PT(selCol, 1);
+  const span = 1500, spanZ = span * h / w, f = focus ? focus : WAR ? (selCol < 0 || !POINTS[selCol] ? BASE[me.team] : POINTS[selCol]) : selCol < 0 ? ENG[1] : PT(selCol, 1);
   const cx = clamp(f.x, -MAP.x + span, MAP.x - span), cz = clamp(f.z, -MAP.z + spanZ, MAP.z - spanZ);
   const kx = bg.width / (2 * MAP.x), kz = bg.height / (2 * MAP.z);
   c.drawImage(bg, (cx - span + MAP.x) * kx, (cz - spanZ + MAP.z) * kz, 2 * span * kx, 2 * spanZ * kz, 0, 0, w, h);
@@ -1137,6 +1204,7 @@ function euLane(l, idx, w, h) { const q = lanePos(l, idx); return euWorld(q.x, q
 function euPoint(p, w, h) { return euWorld(p.x, p.z, w, h); }
 function euFront(l, w, h) { return euLane(l, frontIdx(l), w, h); }
 function drawEuBg(w, h) {
+  if (SPACE) { euBg = starMap(w, h); return; }
   euBg = document.createElement('canvas'); euBg.width = w; euBg.height = h; const c = euBg.getContext('2d');
   const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#163a52'); g.addColorStop(1, '#1d4a66'); c.fillStyle = g; c.fillRect(0, 0, w, h);
   c.strokeStyle = 'rgba(255,255,255,.05)'; c.lineWidth = 1;                 // graticule
@@ -1152,9 +1220,9 @@ function drawEuBg(w, h) {
     lc.drawImage(mask, 0, 0); lc.globalCompositeOperation = 'source-in'; lc.fillStyle = col; lc.fillRect(0, 0, w, h); return L;
   };
   c.globalAlpha = 0.25; c.drawImage(layer('rgb(120,170,190)', 4.5), 0, 0); c.globalAlpha = 1;   // shallows
-  c.drawImage(layer('#c9c08f', 1.2), 0, 0); c.drawImage(layer('#4b6a3d', 0), 0, 0);
+  c.drawImage(layer('#c9c08f', 1.2), 0, 0); c.drawImage(layer(TH.mapLand || (TH.ground === 'sand' ? '#9c875a' : '#4b6a3d'), 0), 0, 0);
   // relief and woods, shaded from the real terrain heights
-  if (TERRAIN.some(s => s[0] === 'mtn' || s[0] === 'hill' || s[0] === 'forest')) {
+  if (TERRAIN.some(s => s[0] === 'mtn' || s[0] === 'hill' || s[0] === 'forest' || s[0] === 'cliff')) {
     const rw = 560, rh = 300, hs = new Float32Array(rw * rh), rc = document.createElement('canvas'); rc.width = rw; rc.height = rh;
     const X = i => ((i + 0.5) / rw * 2 - 1) * MAP.x, Z = j => ((j + 0.5) / rh * 2 - 1) * MAP.z;
     for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) hs[j * rw + i] = terrainH(X(i), Z(j));
@@ -1250,9 +1318,9 @@ function drawWarMap(c, w, h) {
     c.fillStyle = TEAM_CSS[t]; c.strokeStyle = sel ? '#f2c14e' : '#101010'; c.lineWidth = sel ? 3 : 1.5;
     c.fillRect(q[0] - 9, q[1] - 9, 18, 18); c.strokeRect(q[0] - 9, q[1] - 9, 18, 18);
     c.fillStyle = '#fff'; c.fillText('HQ', q[0], q[1] + 4);
-    text(lordName(t) + (t === me.team ? ' (you)' : '') + ' · ' + Math.round(Score[t]), q[0], q[1] + (BASE[t].z > 0 ? 24 : -15), t === me.team ? '#f2c14e' : lightCss(t));
+    text((SKIRMISH ? TH.hqLabels[t] : lordName(t)) + (t === me.team ? ' (you)' : '') + ' · ' + Math.round(Score[t]), q[0], q[1] + (BASE[t].z > 0 ? 24 : -15), t === me.team ? '#f2c14e' : lightCss(t));
   }
-  if (state !== 'menu') for (const u of units) {
+  if (state !== 'menu' || TH.story) for (const u of units) {
     if (u === me.unit || u.def.domain === 'bld' || (u.team !== me.team && u.def.sub && u.dive > 0.5)) continue;
     const q = euWorld(u.pos.x, u.pos.z, w, h); c.fillStyle = lightCss(u.team); c.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3);
   }
@@ -1262,6 +1330,7 @@ function drawWarMap(c, w, h) {
     if (sel) { c.beginPath(); c.arc(q[0], q[1], r + 7, 0, 6.3); c.strokeStyle = '#f2c14e'; c.lineWidth = 3; c.stroke(); }
     c.beginPath(); c.arc(q[0], q[1], r, 0, 6.3); c.fillStyle = ownerCss(p.owner); c.fill();
     c.lineWidth = 1.5; c.strokeStyle = p.contest ? '#ffd24a' : '#101010'; c.stroke();
+    if (onBeach(p.i)) { c.beginPath(); c.arc(q[0], q[1], r + 4, 0, 6.3); c.setLineDash([3, 3]); c.strokeStyle = '#f2c14e'; c.lineWidth = 2; c.stroke(); c.setLineDash([]); }
     if (p.cit) { c.fillStyle = '#101010'; c.font = '700 10px "Trebuchet MS",sans-serif'; c.fillText('★', q[0], q[1] + 4); }
     if (p.prog) { c.beginPath(); c.arc(q[0], q[1], r + 3, -Math.PI / 2, -Math.PI / 2 + Math.abs(p.prog) * 6.283); c.strokeStyle = progCss(p, true); c.lineWidth = 2.5; c.stroke(); }
     c.font = (p.cit ? '700 11px' : '700 10px') + ' "Trebuchet MS",sans-serif';
@@ -1274,7 +1343,7 @@ function drawWarMap(c, w, h) {
 }
 // Warlords: every army's score, best first
 function renderScores() {
-  const el = $('scores'); if (!WAR) { el.style.display = 'none'; return; }
+  const el = $('scores'); if (!WAR || TH.story) { el.style.display = 'none'; return; }
   el.style.display = '';
   const order = TEAMS.slice().sort((a, b) => Score[b] - Score[a]);
   el.innerHTML = order.map(t => `<i style="background:${TEAM_CSS[t]}"></i><span${t === me.team ? ' class="me"' : ''}></span><b>${Math.round(Score[t])}</b>`).join('');
@@ -1287,10 +1356,10 @@ function updateHUD(dt) {
   if (touchMode) $('tZoom').classList.toggle('on', input.zoom);
   $('money').textContent = '$' + Math.floor(me.money).toLocaleString();
   const bt = Math.max(0, Math.ceil(battleT));
-  $('battle').textContent = `${WAR ? 'Match' : 'Operation'} ends in ${Math.floor(bt / 60)}:${('0' + bt % 60).slice(-2)} · +${me.stats.credits.toLocaleString()} credits`;
-  renderScores();
+  $('battle').textContent = `${TH.story ? 'Mission' : SKIRMISH ? 'Battle' : WAR ? 'Match' : 'Operation'} ends in ${Math.floor(bt / 60)}:${('0' + bt % 60).slice(-2)} · +${me.stats.credits.toLocaleString()} credits` + (TH.goalLine ? ` · ${TH.goalLine(POINTS.map(p => p.owner))}` : '');
+  renderScores(); if (TH.story) Story.hud();
   const inc = incomeOf(me.team);
-  $('income').textContent = `+$${inc} every ${INCOME_PERIOD}s from buildings`;
+  $('income').textContent = TH.story ? '' : `+$${inc} every ${INCOME_PERIOD}s from ${SEA_AT(me.team) ? 'home' : 'buildings'}`;
   const s = World.info;
   $('season').textContent = `${s.icon} ${s.name}`; $('seasonDesc').textContent = s.desc;
   $('seasonBar').style.width = (World.remaining / SEASON_LEN * 100) + '%';
@@ -1302,9 +1371,9 @@ function updateHUD(dt) {
     else if (d.domain === 'sea') { sailors += d.crew; if (d.role === 'merchant') merch++; if (d.aa) gunners += Math.round(d.crew * 0.1); }
     else if (d.aa) gunners += d.crew - 2;
   }
-  $('people').innerHTML = `<span>Factory workers (${fac} factories)</span><b>${workers}</b><span>Residents paying bills (${hou} houses)</span><b>${residents}</b><span>Sailors at sea (${merch} merchants)</span><b>${sailors.toLocaleString()}</b><span>Gunners on duty</span><b>${gunners}</b>`;
+  $('people').innerHTML = TH.story ? '' : SPACE ? `<span>Crew aboard your starships</span><b>${sailors.toLocaleString()}</b><span>Ore haulers at work</span><b>${merch}</b>` : SEA_AT(me.team) ? `<span>Sailors at sea (${merch} merchants)</span><b>${sailors.toLocaleString()}</b><span>Gunners on duty</span><b>${gunners}</b>` : TH.medieval ? `<span>Smiths at work (${fac} forges)</span><b>${workers}</b><span>Villagers paying taxes (${hou} cottages)</span><b>${residents}</b><span>Sailors at sea (${merch} trading ships)</span><b>${sailors.toLocaleString()}</b><span>Archers on watch</span><b>${gunners}</b>` : `<span>Factory workers (${fac} factories)</span><b>${workers}</b><span>Residents paying bills (${hou} houses)</span><b>${residents}</b><span>Sailors at sea (${merch} merchants)</span><b>${sailors.toLocaleString()}</b><span>Gunners on duty</span><b>${gunners}</b>`;
   const m = $('morale');
-  if (s.reload > 1) { m.textContent = 'Crew morale: soaked and grumbling (reloads 35% slower)'; m.style.color = '#9fc4e0'; }
+  if (s.reload > 1) { m.textContent = SPACE ? 'Solar storm: guns reload slower' : TH.medieval ? 'Morale: soaked bowstrings (slower to shoot)' : 'Crew morale: soaked and grumbling (reloads 35% slower)'; m.style.color = '#9fc4e0'; }
   else { m.textContent = 'Crew morale: steady'; m.style.color = '#b9d48a'; }
   const u = me.unit;
   if (u) {
@@ -1313,7 +1382,7 @@ function updateHUD(dt) {
     $('hp').firstElementChild.style.background = u.hp < u.maxHp * 0.3 ? '#ff5a4d' : u.hp < u.maxHp * 0.6 ? '#f2c14e' : '#6fcf5a';
     let st = `HP ${Math.max(0, Math.ceil(u.hp))}/${u.maxHp} · ${Math.round(Math.abs(u.speed) * 2.2)} mph`;
     if (d.sub) st += u.dive > 0.5 ? ' · SUBMERGED' : ' · surfaced';
-    if (d.domain === 'air') st += ` · alt ${Math.round((u.pos.y - ground(u.pos.x, u.pos.z)) * 3)} ft · throttle ${Math.round(u.throttleT * 100)}%`;
+    if (d.domain === 'air' && !SPACE) st += ` · alt ${Math.round((u.pos.y - ground(u.pos.x, u.pos.z)) * 3)} ft · throttle ${Math.round(u.throttleT * 100)}%`;
     $('vstat').textContent = st;
     if (d.gun) $('w1').style.width = clamp(1 - u.cdGun / (d.gun.rate * World.reload), 0, 1) * 100 + '%';
     const alt = altOf(u); if (alt) $('w2').style.width = clamp(1 - u.cdAlt / (alt.cd * World.reload), 0, 1) * 100 + '%';
@@ -1323,8 +1392,8 @@ function updateHUD(dt) {
   if (cp) {
     const fits = cp.sea ? u.def.domain === 'sea' : u.def.domain === 'land';
     let txt, k = 0;
-    if (cp.post) txt = cp.owner === me.team ? `${cp.name} · held by the ${SIDE_PL[me.team]}` : `${cp.name} · destroy the ${TEAM_NAME[cp.owner]} command post to open it for capture`;
-    else if (!fits) txt = `${cp.name} · open: only ${cp.sea ? 'warships' : 'ground forces'} can capture it`;
+    if (cp.post) txt = cp.owner === me.team ? `${cp.name} · held by the ${SIDE_PL[me.team]}` : `${cp.name} · destroy the ${TEAM_NAME[cp.owner]} ${TH.bldNames && TH.bldNames[cp.sea ? 'seafort' : 'outpost'] ? TH.bldNames[cp.sea ? 'seafort' : 'outpost'].toLowerCase() : 'command post'} to open it for capture`;
+    else if (!fits) txt = `${cp.name} · open: only ${SPACE ? 'starships' : cp.sea ? 'warships' : 'ground forces'} can capture it`;
     else if (cp.contest) txt = `${cp.name} · contested! Clear the enemy out`;
     else if (WAR && !canCap(cp, me.team)) txt = `${cp.name} · cut off: hold a point next to it first (see the map)`;
     else if (!canCap(cp, me.team)) { const k = me.team === ALLY ? -1 : 1, n = cp.eng ? ENG[cp.col + k] : PT(cp.col + k, cp.lane); txt = n ? `${cp.name} · cut off: take ${n.name} first` : `${cp.name} · cut off`; }
@@ -1334,7 +1403,7 @@ function updateHUD(dt) {
   const tp = $('target');
   if (zoomTarget && !zoomTarget.dead) {
     tp.style.display = 'block'; const d = zoomTarget.def;
-    $('tkind').textContent = TEAM_NAME[zoomTarget.team] + ' ' + ({ air: 'aircraft', land: 'ground unit', sea: 'vessel', bld: 'building' }[d.domain]);
+    $('tkind').textContent = TEAM_NAME[zoomTarget.team] + ' ' + ((TH.kinds && TH.kinds[d.domain] || '').toLowerCase() || { air: 'aircraft', land: 'ground unit', sea: 'vessel', bld: 'building' }[d.domain]);
     $('tname').textContent = d.name; $('thp').firstElementChild.style.width = clamp(zoomTarget.hp / zoomTarget.maxHp * 100, 0, 100) + '%';
     $('tdist').textContent = Math.round(zoomTarget.pos.distanceTo(focus) * 3) + ' ft';
   } else tp.style.display = 'none';
@@ -1356,6 +1425,7 @@ function loop(now) {
   syncView(running ? dt : 0);
   updateCamera(dt); Scenery.render(dt, camera, now / 1000);
   renderer.render(scene, camera);
+  if (TH.story) Story.frame(running ? dt : 0);
   drawOverlay(); drawMini(); updateHUD(dt);
   if ($('menu').classList.contains('on')) drawCamp();
 }
@@ -1477,12 +1547,14 @@ function init() {
     for (const p of POINTS) { const q = euPoint(p, cv.width, cv.height), dd = Math.hypot(q[0] - mx, q[1] - my); if (dd < bd) { bd = dd; c = secOf(p); } }
     if (WAR) { const q = euWorld(BASE[me.team].x, BASE[me.team].z, cv.width, cv.height); if (Math.hypot(q[0] - mx, q[1] - my) < bd) c = -1; }
     if (canDeployIn(c)) { selCol = c; renderMenu(); }
+    else if (!POINTS[c]) return;
     else $('sectorInfo').innerHTML = WAR ? `<b>${secName(c)}</b> is not yours: you can deploy at your base or at a point you hold.`
       : `The <b>${secName(c)}</b> sector is not in ${TEAM_NAME[me.team]} hands: you can only deploy where the ${SIDE_PL[me.team]} hold a point.`;
   });
   $('helpCampaign').innerHTML = TH.help;
   $('resetLink').onclick = () => { if (confirm('Start again from scratch? Every unlock, credit and the campaign map is lost.')) { Account.reset(); location.reload(); } };
-  renderMenu();
+  if (TH.medieval) $('tAlt').textContent = 'Alt'; if (SEA_AT(me.team) && SPACE) document.body.classList.add('space');
+  renderMenu(); Story.init();
   requestAnimationFrame(loop);
 }
 // debug / test handle

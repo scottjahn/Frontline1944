@@ -1,5 +1,5 @@
 // Runs a whole battle with no browser: the same rules files the game loads, in plain Node.
-// This is what a game server will do. Usage: node tools/headless.js [eu|pac|mod|war2..war8] [minutes]
+// This is what a game server will do. Usage: node tools/headless.js [eu|pac|mod|cold|med|dday|sea|space|war2..war8] [minutes]
 //   node tools/headless.js pac 4
 //   node tools/headless.js war6 5      (Warlords with six armies)
 // It plays one battle with a computer "player" riding along in a vehicle and checks the rules keep working.
@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..');
 const front = process.argv[2] || 'eu', minutes = +(process.argv[3] || 6);
 
 globalThis.FRONTLINE_FRONT = front;
-for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
+for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 const run = code => vm.runInThisContext(code);
 
@@ -25,7 +25,7 @@ const result = run(`(() => {
   // a stand-in player: deploys in a tank at the front and drives forward with the gun held down
   const pl = addPlayer(ALLY, { name: 'Bot' });
   const col = WAR ? -1 : POINTS.filter(p => !p.eng && p.owner === ALLY).reduce((c, p) => Math.max(c, p.col), 0);
-  const ride = SHOP.Land.find(id => plHas(pl, id) && !NONCOMBAT[DEFS[id].role] && DEFS[id].gun);
+  const ride = SHOP.Land.concat(SHOP.Sea).find(id => plHas(pl, id) && !NONCOMBAT[DEFS[id].role] && DEFS[id].gun);
   deployPlayer(pl, ride, col);
   const deployed = pl.unit && pl.unit.def.name;
   const dt = 1 / 30, steps = Math.round(${minutes} * 60 / dt);

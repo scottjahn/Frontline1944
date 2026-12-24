@@ -12,7 +12,7 @@ const PORT = +process.env.PORT || 8080;
 const ROOT = path.resolve(process.env.GAME_ROOT || path.join(__dirname, '..'));
 const MAX_ROOMS = +process.env.MAX_ROOMS || 6, MAX_PLAYERS = 8;
 const IDLE_CLOSE = 120 * 1000, OVER_CLOSE = 90 * 1000;      // close a room this long after it empties / its battle ends
-const FRONTS = ['eu', 'pac', 'mod'], WAR_RE = /^war[2-8]$/;          // the campaigns, and Warlords for 2 to 8 armies
+const FRONTS = ['eu', 'pac', 'mod', 'cold', 'med', 'dday', 'sea', 'space'], WAR_RE = /^war[2-8]$/;          // the campaigns, and Warlords for 2 to 8 armies
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // ---------------------------------------------------------------- the game's own files
@@ -46,7 +46,7 @@ function makeRoom(o, ready, fail) {
   const code = want || newCode(); if (!code) return fail('The server is full right now.');
   const mode = o.mode === 'pvp' || o.mode === 'ffa' ? o.mode : 'coop', war = mode === 'ffa';
   if (war && !WAR_RE.test(o.front)) return fail('Pick how many armies the Warlords battle has.');
-  const map = !war && o.map && typeof o.map === 'object' && FRONTS.includes(o.map.base) && o.map.id ? o.map : null;
+  const map = !war && o.map && typeof o.map === 'object' && ['eu', 'pac', 'mod', 'cold', 'med'].includes(o.map.base) && o.map.id ? o.map : null;
   const front = war ? o.front : map ? 'map-' + map.id : FRONTS.includes(o.front) ? o.front : 'eu';
   const seats = war ? Math.min(MAX_PLAYERS, +o.front.slice(3)) : MAX_PLAYERS;
   const t0 = Date.now();

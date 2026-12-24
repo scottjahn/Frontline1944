@@ -523,7 +523,7 @@ const Hangar = {
   register() {
     for (const k of Object.keys(DEFS)) if (DEFS[k].custom && /^cj/.test(k)) delete DEFS[k];
     SHOP.Air = SHOP.Air.filter(id => !/^cj/.test(id));
-    if (!JETS_OK) return;
+    if (!JETS_OK || TH.only) return;
     for (const j of this.list) {
       def(j.id, jetDefOf(j));
       mirror(j.id + 'x', j.id, j.name, { custom: 1 });

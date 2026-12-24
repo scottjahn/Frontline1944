@@ -55,6 +55,17 @@
   #wx.fog { opacity:1; background:radial-gradient(ellipse at center, rgba(200,200,190,0) 40%, rgba(200,200,190,.3) 100%); }
   #wx.heat { opacity:1; background:radial-gradient(ellipse at center, rgba(255,200,90,0) 60%, rgba(255,170,60,.14) 100%); }
 
+  /* story mode */
+  #goal, #radio { display:none; } body.story #goal { display:block; } #goal b { display:block; font-size:16px; line-height:1.25; color:var(--amber); margin:4px 0 2px; } #goal span { font-size:12px; font-variant-numeric:tabular-nums; }
+  body.story #tl > :not(#goal), body.story #keys, body.story #tShop, body.story #tSwitch { display:none !important; }
+  #radio { top:14px; left:50%; transform:translateX(-50%); width:min(440px, calc(100vw - 560px)); font-size:14.5px; line-height:1.4; } #radio.on { display:block; } body.story #target { top:112px; }
+  body.compact #radio { top:calc(6px + env(safe-area-inset-top)); width:min(400px, calc(100vw - 340px)); font-size:12.5px; } body.compact #goal b { font-size:13px; } body.story.compact #target { top:92px; }
+  body.story.compact #goal .lbl, body.story.compact #vstat, body.story.compact #vdomain { display:none; } body.story.compact #bl { top:calc(94px + env(safe-area-inset-top)); }
+  @media (max-width:620px) { #radio, body.compact #radio { top:calc(212px + env(safe-area-inset-top)); width:92vw; } body.story.compact #target { top:270px; } }
+  .box.page { max-width:680px; } .page p { font-size:16.5px; line-height:1.6; margin:0 0 14px; } .page h2 { margin:18px 0 8px; } .page .row { margin-top:18px; flex-wrap:wrap; } .page .row .btn, #story .row .btn { padding:12px 14px; font-size:14px; flex:1 1 150px; } #story .row { display:flex; gap:10px; margin-top:18px; }
+  .chap { font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--amber); margin-bottom:4px; } .when { font-size:15px; color:#cfcab4; margin:4px 0 18px; } .note { font-size:12px; color:#a9a58e; margin-top:14px; }
+  .goals { padding-left:22px; font-size:15px; line-height:1.7; font-weight:700; margin:4px 0; } .goals .done { opacity:.55; text-decoration:line-through; } .goals .now { color:var(--amber); }
+
   .screen { position:fixed; inset:0; display:none; align-items:flex-start; justify-content:center; background:rgba(8,10,8,.78); z-index:10; padding:20px; overflow:auto; }
   .screen.on { display:flex; }
   .box { max-width:940px; width:100%; margin:auto; }
@@ -404,6 +415,9 @@
 <script src="js/vendor/three.min.js"></script>
 <script src="js/mapdraw.js"></script>
 <script src="js/theatres.js"></script>
+<script src="js/eras.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/front.js"></script>
 <script src="js/defs.js"></script>
 <script src="js/customjets.js"></script>
 <script src="js/garage.js"></script>
@@ -411,8 +425,12 @@
 <script src="js/world.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/models.js"></script>
+<script src="js/eramodels.js"></script>
+<script src="js/nature.js"></script>
 <script src="js/scenery.js"></script>
+<script src="js/scenes.js"></script>
 <script src="js/net.js"></script>
+<script src="js/story.js"></script>
 <script src="js/game.js"></script>
 <script src="js/hangar.js"></script>
 <script>

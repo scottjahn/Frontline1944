@@ -76,7 +76,7 @@ const Online = {
     if (m.t === 'welcome') {
       this.on = true; this.host = m.host; this.mode = m.mode; this.players = m.players; me.id = m.id; me.team = m.team; startOwned = m.startOwned;
       selCol = frontCol();
-      this.status = (m.mode === 'ffa' ? `Warlords: you lead the ${TEAM_NAME[me.team]} army` : m.mode === 'pvp' ? 'Versus: Allies against Axis' : 'Co-op: everyone against the computer') + (m.host ? ' · you are the host: read the code out to the others' : '');
+      this.status = (m.mode === 'ffa' ? `Warlords: you lead the ${TEAM_NAME[me.team]} army` : m.mode === 'pvp' ? `Versus: ${TEAM_NAME[ALLY]} against ${TEAM_NAME[AXIS]}` : 'Co-op: everyone against the computer') + (m.host ? ' · you are the host: read the code out to the others' : '');
       showMsg(`Joined battle ${m.code}`, 'good'); renderMenu();
     } else if (m.t === 'front') {          // the battle is on another map: load that one, then join again
       if (m.map) sessionStorage.setItem(NETMAP_KEY, JSON.stringify(m.map));
@@ -99,7 +99,7 @@ const Online = {
     const pseen = new Set();
     for (const a of s.p) {
       let p = this.projMap.get(a[0]);
-      if (!p) { p = { id: a[0], kind: a[1], pos: V(), vel: V(), swim: false, tgt: null }; this.projMap.set(p.id, p); }
+      if (!p) { p = { id: a[0], kind: a[1], look: a[10] || '', team: a[11] || 0, pos: V(), vel: V(), swim: false, tgt: null }; this.projMap.set(p.id, p); }
       p.pos.set(a[2], a[3], a[4]); p.vel.set(a[5], a[6], a[7]); p.swim = !!a[8]; p.tgt = a[9] ? this.mirror.get(a[9]) || null : null; pseen.add(p.id);
     }
     for (const id of this.projMap.keys()) if (!pseen.has(id)) this.projMap.delete(id);

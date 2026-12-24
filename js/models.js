@@ -97,7 +97,11 @@ const DecalMat = [];
 function decal(g, team, size, x, y, z, face) {
   if (!DecalMat[team]) {
     const t = tex('insignia' + team, 64, 64, c => {
-      if (team === ALLY) {
+      if (team === ALLY && TH.redAlly) {                       // the Red Army's star
+        c.fillStyle = '#d3201f'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 11.5 : 29; c[i ? 'lineTo' : 'moveTo'](32 + Math.cos(a) * q, 33 + Math.sin(a) * q); } c.closePath(); c.fill();
+      } else if (team === ALLY && SIDES.adj[0] === 'British') {   // the RAF's roundel
+        for (const [r, f] of [[30, '#22386f'], [20, '#f2f2f2'], [10, '#c02a2a']]) { c.fillStyle = f; c.beginPath(); c.arc(32, 32, r, 0, 6.3); c.fill(); }
+      } else if (team === ALLY) {
         c.fillStyle = '#f2f2f2'; c.fillRect(2, 25, 60, 14); c.fillStyle = '#1c3566'; c.fillRect(4, 27, 56, 10); c.fillStyle = '#f2f2f2'; c.fillRect(6, 29, 52, 6);
         c.fillStyle = '#1c3566'; c.beginPath(); c.arc(32, 32, 21, 0, 6.283); c.fill();
         c.fillStyle = '#f2f2f2'; c.beginPath();
@@ -106,9 +110,9 @@ function decal(g, team, size, x, y, z, face) {
       } else if ((TH.baseId || TH.id) === 'pac') {             // red disc for Japan
         c.fillStyle = '#f2f2f2'; c.beginPath(); c.arc(32, 32, 29, 0, 6.283); c.fill();
         c.fillStyle = '#c8102e'; c.beginPath(); c.arc(32, 32, 25, 0, 6.283); c.fill();
-      } else if ((TH.baseId || TH.id) === 'mod') {             // red star with a yellow edge for China
-        const star = (r, f) => { c.fillStyle = f; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.4 : r; c[i ? 'lineTo' : 'moveTo'](32 + Math.cos(a) * q, 33 + Math.sin(a) * q); } c.closePath(); c.fill(); };
-        star(30, '#ffd21f'); star(25, '#d81e1e');
+      } else if ((TH.era || TH.baseId || TH.id) === 'mod') {             // red star with a yellow edge for China
+        const cold = (TH.baseId || TH.id) === 'cold', star = (r, f) => { c.fillStyle = f; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.4 : r; c[i ? 'lineTo' : 'moveTo'](32 + Math.cos(a) * q, 33 + Math.sin(a) * q); } c.closePath(); c.fill(); };
+        star(30, cold ? '#f4f4f4' : '#ffd21f'); star(25, '#d81e1e');
       } else {
         c.fillStyle = '#f2f2f2'; c.fillRect(21, 4, 22, 56); c.fillRect(4, 21, 56, 22);
         c.fillStyle = '#111'; c.fillRect(26, 6, 12, 52); c.fillRect(6, 26, 52, 12);
@@ -587,6 +591,19 @@ function flightDeck(team) {
   });
   return MatCache[key] = new THREE.MeshLambertMaterial({ map: t });
 }
+// her deck: blue-stained planks, a dashed centre line, and a big 6 at each end
+function enterpriseDeck(team) {
+  const key = 'cv6deck' + team; if (MatCache[key]) return MatCache[key];
+  const t = tex(key, 256, 1024, (c, w, h, R) => {
+    c.fillStyle = '#3b4c5e'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) { c.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + R() * 0.06})`; c.fillRect(0, y, w, 3); }
+    c.fillStyle = 'rgba(0,0,0,.18)'; for (let i = 0; i < 90; i++) c.fillRect(40 + R() * 170, R() * h, 4 + R() * 8, 40 + R() * 90);
+    c.fillStyle = 'rgba(240,240,232,.9)'; for (let y = 130; y < h - 140; y += 62) c.fillRect(w / 2 - 3, y, 6, 36); c.fillRect(16, 10, 4, h - 20); c.fillRect(w - 20, 10, 4, h - 20);
+    for (let y = h * 0.55; y < h - 150; y += 34) { c.fillStyle = 'rgba(20,20,20,.45)'; c.fillRect(24, y, w - 48, 2); }          // arresting wires
+    c.fillStyle = '#f2f2ea'; c.font = '900 120px Arial'; c.textAlign = 'center'; c.textBaseline = 'middle'; const n = team === ALLY ? '6' : 'キ'; c.fillText(n, w / 2, h - 74); c.save(); c.translate(w / 2, 74); c.rotate(Math.PI); c.fillText(n, 0, 0); c.restore();
+  });
+  return MatCache[key] = new THREE.MeshLambertMaterial({ map: t });
+}
 function mCarrier(team, d) {
   const g = new THREE.Group(), tm = teamMat(team);
   const len = d.len, beam = d.beam, deckY = 6.6, ix = beam * 0.5, iz = d.modern ? -len * 0.16 : len * 0.06;
@@ -621,6 +638,14 @@ function mCarrier(team, d) {
   }
   cyl(g, 0.12, 0.12, 6, dark, 0, deckY + 3, -len * 0.48, 'y');
   bx(g, 0.15, 2.4, 3.8, tm, 0, deckY + 4.8, -len * 0.48 - 2);
+  if (d.cv6) {                            // USS Enterprise, CV-6: wooden deck, big flat funnel, tripod mast, 5-inch guns in the corners and her number
+    fd.material[2] = enterpriseDeck(team); bx(vp(g, 'funnel0'), 3.3, 7, 11, sup, ix, deckY + 8, iz - 7); bx(vp(g, 'funnel0'), 3.5, 1.2, 11.4, dark, ix, deckY + 11.8, iz - 7);
+    for (const [x, z] of [[1.1, 0], [-1.1, 0], [0, -2.4]]) { const l = cyl(cm, 0.16, 0.2, 13, dark, ix + x * 0.7, deckY + 14, iz + 5 + z * 0.6, 'y'); l.rotation.set(z * -0.06, 0, -x * 0.08); }
+    bx(cm, 2.6, 1.6, 2.6, sup, ix, deckY + 18.6, iz + 4.4); for (const s of [1, -1]) for (const z of [len * 0.4, len * 0.34, -len * 0.38, -len * 0.32]) { const q = vp(g, 'tub' + (s > 0 ? 1 : 0)); bx(q, 2.6, 0.8, 3.4, sup, s * beam * 0.68, deckY - 1.2, z); const b = cyl(q, 0.16, 0.2, 4, dark, s * beam * 0.72, deckY + 0.2, z, 'x'); b.rotation.z = s * 0.35; }
+    for (let i = 0; i < 9; i++) for (const s of [1, -1]) bx(g, 0.2, 2.6, len * 0.05, mat(0x20262c), s * beam * 0.425, 4.4, -len * 0.32 + i * len * 0.075);      // open hangar doors
+    for (const s of [1, -1]) for (let i = 0; i < 4; i++) bx(g, 1.1, 1.1, 5, mat(0xb8bcc0), s * beam * 0.5, 3.6, -len * 0.2 + i * len * 0.1);                       // ship's boats
+    for (const z of [len * 0.36, len * 0.02, -len * 0.3]) bx(g, beam * 0.42, 0.1, len * 0.055, mat(team === ALLY ? 0x4f5a64 : 0x5c5244), 0, deckY + 0.05, z);         // three lifts
+  }
   g.userData.turrets = turrets; g.userData.teamMat = tm; return g;
 }
 // field command post that holds a capture point
@@ -1453,6 +1478,7 @@ function buildModel(d, team) {
   return g;
 }
 function buildBase(d, team) {
+  const era = eraModel(d, team); if (era) return era;           // D-Day, medieval and space models (eramodels.js)
   switch (d.model) {
     case 'f117': return mF117(team, d);
     case 'f14': return mF14(team, d);

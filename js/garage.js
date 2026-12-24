@@ -128,6 +128,7 @@ const Garage = {
   register() {
     for (const k of Object.keys(DEFS)) if (GARAGE_PRE.test(k)) delete DEFS[k];
     for (const t of ['Air', 'Land', 'Sea']) SHOP[t] = SHOP[t].filter(id => !GARAGE_PRE.test(id));
+    if (TH.only) return;                    // this battle has its own short list of vehicles
     for (const o of this.list) {
       const d = garageDef(o); if (!d) continue;
       def(o.id, d);

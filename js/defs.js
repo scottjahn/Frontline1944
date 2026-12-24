@@ -4,9 +4,11 @@ const SIDES = TH.sides || { adj: ['Allied', 'Axis'], pl: ['Allies', 'Axis'] };
 const TEAM_NAME = SIDES.adj, SIDE_PL = SIDES.pl;          // 'Allied' / 'the Allies' (or 'US' / 'the Americans')
 // Warlords (TH.war): n armies, each its own colour. KIT[t] is the vehicle set an army fields (ALLY or AXIS), so
 // two warlords can both fly Spitfires; outside Warlords every side fields its own.
-const WAR = TH.war || null, NTEAMS = WAR ? WAR.n : 2;
-const TEAM_COL = WAR ? WAR_HEX.slice(0, NTEAMS) : [0x3a78ff, 0xd83030];
-const TEAM_CSS = WAR ? WAR_CSS.slice(0, NTEAMS) : ['#3f7dff', '#f04a3c'];
+// A single battle (D-Day, Open Ocean, Space, the story: war.skirmish) uses the same free web of points with two sides.
+const WAR = TH.war || null, NTEAMS = WAR ? WAR.n : 2, SKIRMISH = !!(WAR && WAR.skirmish), LORDS = !!WAR && !SKIRMISH;
+const SPACE = !!TH.space;                 // no sea, no ground, no wrecks on the bottom (the Space battle)
+const TEAM_COL = LORDS ? WAR_HEX.slice(0, NTEAMS) : [0x3a78ff, 0xd83030];
+const TEAM_CSS = LORDS ? WAR_CSS.slice(0, NTEAMS) : ['#3f7dff', '#f04a3c'];
 const KIT = Array.from({ length: NTEAMS }, (_, t) => WAR ? t % 2 : t);
 const TEAMS = [...Array(NTEAMS).keys()];
 // The battlefield is the theatre's map box seen from above: x runs west to east, z north to south.
@@ -29,7 +31,7 @@ const POINTS = [];
 if (WAR) TH.points.forEach((q, i) => {                  // Warlords: a web of points (see warTheatre in theatres.js)
   const o = LLq(q.p);
   POINTS.push({ i, col: -9, lane: q.sea ? SEA_LANE : 0, sea: !!q.sea, name: q.name, x: o.x, z: o.z, owner: q.home === undefined ? -1 : q.home,
-    home: q.home === undefined ? -1 : q.home, from: q.from, cit: !!q.cit, prog: 0, by: -1, post: null, rubble: null });
+    home: q.home === undefined ? -1 : q.home, from: q.from, open: q.open || null, beach: !!q.beach, cit: !!q.cit, prog: 0, by: -1, post: null, rubble: null });
 });
 for (let c = 0; c < COLS; c++) for (let l = 0; l < LANES; l++)
   POINTS.push({ i: POINTS.length, col: c, lane: l, sea: l === SEA_LANE, name: (TH.pointNames && TH.pointNames[c][l]) || SECTORS[c] + TH.laneTags[l],
@@ -265,6 +267,17 @@ def('balao', { tier: 4, name: 'USS Balao', team: ALLY, domain: 'sea', role: 'sub
   desc: 'Deep-diving fleet submarine. Dive (C) to vanish; faster torpedo reloads.',
   gun: { kind: 'shell', dmg: 55, splash: 9, rate: 1.4, range: 500, vel: 390 },
   alt: { kind: 'torpedo', dmg: 480, splash: 12, cd: 4, label: 'Torpedo' } });
+// the Big E: the most decorated US warship of the war, and the Japanese carrier she fought most often
+def('enterprise', { tier: 4, name: 'USS Enterprise CV-6', team: ALLY, domain: 'sea', role: 'carrier', model: 'carrier', cv6: 1, cost: 4200, aiCost: 3000, max: 1,
+  hp: 4400, speed: 24, turn: 0.34, radius: 17, len: 140, beam: 20, crew: 2919, camDist: 172, camH: 52, centerY: 7, armor: 1, wing: ['corsair', 'avenger', 'mustang'],
+  desc: 'The Big E. Fought in almost every great battle of the Pacific and earned 20 battle stars. Launches a mixed air group of fighters and torpedo bombers (Space).',
+  gun: { kind: 'shell', dmg: 65, splash: 11, rate: 0.8, range: 660, vel: 430 },
+  alt: { kind: 'launch', cd: 24, label: 'Launch air group' }, aa: { dmg: 10, rate: 0.065, range: 500 } });
+// a landing craft: carries soldiers from the ships to the beach and drops its ramp
+def('higgins', { tier: 1, name: 'Higgins Boat', team: ALLY, domain: 'sea', role: 'lander', model: 'higgins', cost: 500, aiCost: 0, cargo: ['troops', 'troops'],
+  hp: 260, speed: 24, turn: 0.9, radius: 5, len: 15, beam: 5, crew: 36, camDist: 34, camH: 13, centerY: 1.5, gunLabel: 'Machine guns',
+  desc: 'Flat-bottomed landing craft made of plywood. Runs right up onto the sand and drops its ramp. Lands two rifle squads.',
+  gun: { kind: 'bullet', dmg: 5, rate: 0.12, range: 320, vel: 560, spread: 0.03 } });
 // people out of their vehicles: a pilot who bailed out (or swam ashore), and the yellow life raft of a sunken ship
 def('pilot', { name: 'Downed Pilot', team: ALLY, domain: 'land', role: 'pilot', model: 'pilot', cost: 0, aiCost: 0,
   hp: 30, speed: 5.5, turn: 3, radius: 1.3, crew: 1, camDist: 20, camH: 8, centerY: 1, gunLabel: 'Pistol', desc: 'On foot with a pistol.',
@@ -286,6 +299,8 @@ mirror('narvik', 'fletcher', 'Narvik Destroyer');
 mirror('aquila', 'casablanca', 'Aquila Carrier');
 mirror('prinz', 'baltimore', 'Prinz Eugen');
 mirror('typexxi', 'balao', 'Type XXI U-Boat');
+mirror('shokaku', 'enterprise', 'Shokaku Carrier', { cv6: 0, desc: 'Fast fleet carrier with a big air group (Space).' });
+mirror('sturmboot', 'higgins', 'Pionierlandungsboot', { cargo: ['grenadier', 'grenadier'] });
 mirror('axpilot', 'pilot', 'Downed Pilot');
 mirror('axraft', 'raft', 'Life Raft');
 // what the new vehicles are called (and look like) in the other theatres
@@ -297,22 +312,22 @@ const MORE_NAMES = {
     kami: 'Switchblade Drone', kamiax: 'Shahed Drone', h5: 'MH-6 Little Bird', fl282: 'Z-19 Scout Helicopter', gunheli: 'UH-60 Black Hawk', fa284: 'Z-20 Gunship',
     stuart: 'M10 Booker', panzer2: 'ZTQ-15 Light Tank', hellcat: 'M1 Abrams SEPv3', stug: 'Type 15 Tank', calliope: 'M270 MLRS', panzerwerfer: 'PHL-03 MLRS',
     prisonvan: 'MP Prison Truck', gefvan: 'PAP Prison Truck', pbr: 'Mark VI Gunboat', rboot: 'Type 022 Gunboat', fletcher: 'Arleigh Burke Flight III', narvik: 'Type 052DL Destroyer',
-    casablanca: 'USS America', aquila: 'Shandong Carrier', baltimore: 'Ticonderoga Flagship', prinz: 'Type 055A Cruiser', balao: 'Seawolf-class Sub', typexxi: 'Type 095 Sub' }
+    enterprise: 'USS Enterprise CVN-80', shokaku: 'Fujian Carrier', higgins: 'LCAC Landing Craft', sturmboot: 'Type 726 Landing Craft', casablanca: 'USS America', aquila: 'Shandong Carrier', baltimore: 'Ticonderoga Flagship', prinz: 'Type 055A Cruiser', balao: 'Seawolf-class Sub', typexxi: 'Type 095 Sub' }
 };
 const MORE_LOOKS = { mod: {
   corsair: { model: 'jet', speed: 140, alt: { kind: 'shell', dmg: 80, splash: 12, cd: 3.5, vel: 320, range: 650, salvo: 3, label: 'Rockets' } }, p47: { model: 'jet', twinTail: 1, big: 1.2, speed: 165 },
   catalina: { model: 'jetliner', engines: 4, big: 0.7, speed: 120 }, kami: { model: 'flywing', big: 0.22, speed: 160 },
   h5: { model: 'attackheli', big: 0.8, speed: 72 }, gunheli: { model: 'attackheli', big: 1.15, speed: 60 },
   stuart: { model: 'moderntank', kind: 'ifv' }, hellcat: { model: 'moderntank', kind: 'mbt' }, calliope: { model: 'launcher', kind: 'himars' },
-  pbr: { modern: 1, turrets: [1, 0], vls: 0 }, fletcher: { modern: 1, turrets: [1, 0], vls: 3 }, casablanca: { modern: 1 }, baltimore: { modern: 1, turrets: [1, 1], vls: 5 }, balao: { modern: 1 } } };
+  pbr: { modern: 1, turrets: [1, 0], vls: 0 }, fletcher: { modern: 1, turrets: [1, 0], vls: 3 }, casablanca: { modern: 1 }, enterprise: { modern: 1, cv6: 0, wing: null, crew: 5000, len: 150, beam: 24 }, baltimore: { modern: 1, turrets: [1, 1], vls: 5 }, balao: { modern: 1 } } };
 {
-  const th = TH.baseId || TH.id, nm = MORE_NAMES[th] || {}, lk = MORE_LOOKS[th] || {};
+  const th = TH.era || TH.baseId || TH.id, nm = MORE_NAMES[th] || {}, lk = MORE_LOOKS[th] || {};
   for (const k in nm) DEFS[k].name = nm[k];
   for (const k in lk) for (const id of [k].concat(Object.keys(DEFS).filter(i => DEFS[i].base === k))) {
     Object.assign(DEFS[id], lk[k]); if (/^(jet|attackheli)$/.test(DEFS[id].model)) DEFS[id].gunLabel = 'Cannon';
   }
 }
-for (const k in TH.names) DEFS[k].name = TH.names[k];
+for (const k in TH.names) if (DEFS[k]) DEFS[k].name = TH.names[k];
 if (TH.looks) for (const k in TH.looks) { Object.assign(DEFS[k], TH.looks[k]); if (/^(jet|a10|attackheli)$/.test(DEFS[k].model)) DEFS[k].gunLabel = 'Cannon'; }
 if (TH.alts) for (const k in DEFS) { const l = TH.alts[k] || TH.alts[DEFS[k].base]; if (l && DEFS[k].alt) DEFS[k].alt = Object.assign({}, DEFS[k].alt, { label: l }); }
 if (TH.descs) for (const k in DEFS) { const d = TH.descs[k] || TH.descs[DEFS[k].base]; if (d) DEFS[k].desc = d; }
@@ -349,7 +364,7 @@ const SHOP = {
 // the new vehicles join the shop (after the one named) and the computer's rosters
 for (const [id, shop, after, ai] of [['kami', 'Air', 'spitfire', 1], ['h5', 'Air', 'avenger', 1], ['corsair', 'Air', 'mustang', 1], ['catalina', 'Air', 'avenger', 1], ['gunheli', 'Air', 'r4', 1],
   ['p47', 'Air', 'p38', 1], ['prisonvan', 'Land', 'truck', 1], ['stuart', 'Land', 'jeep', 1], ['hellcat', 'Land', 'sherman', 1], ['calliope', 'Land', 'priest', 1],
-  ['pbr', 'Sea', 'pt', 1], ['fletcher', 'Sea', 'ward', 1], ['balao', 'Sea', 'gato', 1], ['casablanca', 'Sea', 'atlanta', 1], ['baltimore', 'Sea', 'casablanca', 1]]) {
+  ['pbr', 'Sea', 'pt', 1], ['fletcher', 'Sea', 'ward', 1], ['balao', 'Sea', 'gato', 1], ['casablanca', 'Sea', 'atlanta', 1], ['baltimore', 'Sea', 'casablanca', 1], ['enterprise', 'Sea', 'essex', 1], ['higgins', 'Sea', 'lst', 0]]) {
   const s = SHOP[shop], i = s.indexOf(after); s.splice(i < 0 ? s.length : i + 1, 0, id);
   if (!ai) continue;
   ROSTER[ALLY].push(id); const m = Object.values(DEFS).find(o => o.base === id); if (m) ROSTER[AXIS].push(m.id);
@@ -371,7 +386,7 @@ const ORDNANCE = {
 };
 function ordnanceOpts(d) {
   const a = d.alt;
-  if (!d || d.domain !== 'air' || !a || a.kind === 'launch' || a.kind === 'boost' || d.gunship || d.combo) return ['std'];
+  if (SPACE || TH.medieval || !d || d.domain !== 'air' || !a || a.kind === 'launch' || a.kind === 'boost' || d.gunship || d.combo) return ['std'];
   if (d.heli) return ['std', 'aam', 'depth', 'cluster', 'fire'];
   if (a.kind === 'nuke') return ['std', 'heavy', 'cluster', 'fire'];
   if (d.role === 'torpedo') return ['std', 'depth', 'rockets', 'cluster', 'guided'];
@@ -398,12 +413,24 @@ function makeOrdnance(d, id) {
 }
 // theatre tweaks to existing vehicles, then vehicles that exist only in this theatre (and their enemy counterparts)
 if (TH.tweaks) for (const k in TH.tweaks) Object.assign(DEFS[k], TH.tweaks[k]);
-if (TH.extras) for (const x of TH.extras) {
+if (TH.extras) for (const x of TH.extras.filter(Boolean)) {
   const d = def(x.id, Object.assign({}, DEFS[x.base], { team: ALLY, base: undefined }, x.o));
   if (!d.gunLabel && /^(jet|a10|f14|attackheli)$/.test(d.model)) d.gunLabel = 'Cannon';
   const s = SHOP[x.shop], i = s.indexOf(x.after); s.splice(i < 0 ? s.length : i + 1, 0, x.id);
   ROSTER[ALLY].push(x.id);
   if (x.cn) { mirror(x.cn.id, x.id, x.cn.name, x.cn.o); ROSTER[AXIS].push(x.cn.id); }
+}
+// buildings with guns that shoot at tanks, soldiers and ships by themselves (D-Day's Atlantic Wall)
+def('bunker', { name: 'Bunker', domain: 'bld', model: 'bunker', cost: 0, aiCost: 500, hp: 900, radius: 7, centerY: 3, armor: 1, people: 6, job: 'gunners', perHead: 0,
+  sg: { kind: 'bullet', dmg: 4, rate: 0.14, range: 330, vel: 560, spread: 0.035 } });
+def('battery', { name: 'Coastal Battery', domain: 'bld', model: 'battery', cost: 0, aiCost: 900, hp: 1700, radius: 11, centerY: 4, armor: 1, people: 12, job: 'gunners', perHead: 0,
+  sg: { kind: 'shell', dmg: 110, splash: 14, rate: 6, range: 1250, vel: 380, sea: 1 } });
+if (TH.bldNames) for (const k in TH.bldNames) DEFS[k].name = TH.bldNames[k];
+// a theatre with its own short list of vehicles (TH.only): everything else leaves the shop and the computer's rosters
+if (TH.only) {
+  const keep = new Set(Object.values(TH.only).flat());
+  for (const k in SHOP) SHOP[k] = TH.only[k] || (k === 'Buildings' ? SHOP[k] : []);
+  for (const t of [ALLY, AXIS]) ROSTER[t] = [...keep].map(id => t === ALLY ? id : (Object.values(DEFS).find(o => o.base === id) || {}).id).filter(id => id && DEFS[id].role !== 'lander' && DEFS[id].domain !== 'bld');
 }
 const BRANCH = { air: 'Air', land: 'Land', sea: 'Sea' };
 const NONCOMBAT = { merchant: 1, cargo: 1, airlift: 1, lander: 1, pilot: 1, raft: 1 };

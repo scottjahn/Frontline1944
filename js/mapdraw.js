@@ -5,8 +5,10 @@
 //   mtn / hill     raise mountains or rolling hills
 //   forest         woods: slow ground vehicles, hide them and soak up some damage
 //   flat           erase mountains, hills and forest under the brush
+//   cliff          the coast under the brush rises straight out of the sea (no landing there)
+//   beach          the coast under the brush is a wide, gently sloping sandy beach
 // Each painter draws onto a canvas through P(lon, lat) -> [px, py], with k pixels per battlefield unit.
-const STAMP_KINDS = ['land', 'water', 'mtn', 'hill', 'forest', 'flat'];
+const STAMP_KINDS = ['land', 'water', 'mtn', 'hill', 'forest', 'flat', 'cliff', 'beach'];
 
 // a run of stamps along a line (for writing mountain ranges and forest belts by hand)
 function stampLine(kind, pts, r, n) {
@@ -151,6 +153,17 @@ function rasterForest(w, h, stamps, P, k) {
   }
   return f;
 }
+// cliffs and beaches: 0..1, fully on over the inner part of the brush and fading out toward its edge
+function rasterCoast(w, h, stamps, P, k, kind) {
+  const f = new Float32Array(w * h);
+  for (const s of stamps) {
+    if (s[0] !== kind) continue;
+    const p = P(s[1], s[2]), r = Math.max(1, s[3] * k);
+    rasterSpot(w, h, p[0], p[1], r, (i, t) => { const q = t < 0.45 ? 1 : 1 - (t - 0.45) / 0.55, v = q * q * (3 - 2 * q); if (v > f[i]) f[i] = v; });
+  }
+  return f;
+}
+const CLIFF_H = 32;             // how high a full-strength cliff stands
 // smooth value noise, 0..1, one bump per unit
 function vhash(i, j) { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, z) {
