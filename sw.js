@@ -1,6 +1,6 @@
 // Frontline 1944 service worker: makes the whole game available offline.
 // Bump VERSION whenever the list of files changes; file contents refresh on their own (see fetch).
-const VERSION = 'v26';
+const VERSION = 'v27';
 const CACHE = 'frontline1944-' + VERSION;
 const FILES = [
   './',
@@ -10,6 +10,7 @@ const FILES = [
   'js/mapdraw.js',
   'js/theatres.js',
   'js/eras.js',
+  'js/vehicles.js',
   'js/missions.js',
   'js/front.js',
   'js/defs.js',
@@ -18,6 +19,7 @@ const FILES = [
   'js/account.js',
   'js/models.js',
   'js/eramodels.js',
+  'js/vehmodels.js',
   'js/nature.js',
   'js/world.js',
   'js/sim.js',

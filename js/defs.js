@@ -413,7 +413,8 @@ function makeOrdnance(d, id) {
 }
 // theatre tweaks to existing vehicles, then vehicles that exist only in this theatre (and their enemy counterparts)
 if (TH.tweaks) for (const k in TH.tweaks) Object.assign(DEFS[k], TH.tweaks[k]);
-if (TH.extras) for (const x of TH.extras.filter(Boolean)) {
+const NEW_VEH = newVehicles();                       // vehicles.js
+for (const x of (TH.extras || []).concat(NEW_VEH).filter(Boolean)) {
   const d = def(x.id, Object.assign({}, DEFS[x.base], { team: ALLY, base: undefined }, x.o));
   if (!d.gunLabel && /^(jet|a10|f14|attackheli)$/.test(d.model)) d.gunLabel = 'Cannon';
   const s = SHOP[x.shop], i = s.indexOf(x.after); s.splice(i < 0 ? s.length : i + 1, 0, x.id);
@@ -428,8 +429,8 @@ def('battery', { name: 'Coastal Battery', domain: 'bld', model: 'battery', cost:
 if (TH.bldNames) for (const k in TH.bldNames) DEFS[k].name = TH.bldNames[k];
 // a theatre with its own short list of vehicles (TH.only): everything else leaves the shop and the computer's rosters
 if (TH.only) {
-  const keep = new Set(Object.values(TH.only).flat());
-  for (const k in SHOP) SHOP[k] = TH.only[k] || (k === 'Buildings' ? SHOP[k] : []);
+  const only = withNew(TH.only, NEW_VEH), keep = new Set(Object.values(only).flat());
+  for (const k in SHOP) SHOP[k] = only[k] || (k === 'Buildings' ? SHOP[k] : []);
   for (const t of [ALLY, AXIS]) ROSTER[t] = [...keep].map(id => t === ALLY ? id : (Object.values(DEFS).find(o => o.base === id) || {}).id).filter(id => id && DEFS[id].role !== 'lander' && DEFS[id].domain !== 'bld');
 }
 const BRANCH = { air: 'Air', land: 'Land', sea: 'Sea' };

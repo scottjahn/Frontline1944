@@ -3,7 +3,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), root = path.join(__dirname, '..');
 globalThis.FRONTLINE_FRONT = 'story-' + (process.argv[2] || 1); globalThis.IDLE = process.argv[3] === 'idle';
-for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
+for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/vehicles.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 const r = vm.runInThisContext(`(() => {
   const log = []; let deaths = 0, shots = 0; Out.over = w => {}; Out.died = () => deaths++;

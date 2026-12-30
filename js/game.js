@@ -508,7 +508,7 @@ function refreshFront() {
 function onControl(u) {
   focus = u.pos; focusDef = u.def; camYaw = u.yaw; camPitch = u.def.domain === 'air' && !u.def.heli ? 0 : -0.12;
   $('vname').textContent = u.def.name;
-  $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : TH.kinds && TH.kinds[u.def.domain] ? TH.kinds[u.def.domain] : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
+  $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : u.def.kindName ? u.def.kindName : TH.kinds && TH.kinds[u.def.domain] ? TH.kinds[u.def.domain] : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
   const alt = altOf(u);
   $('w2row').style.display = alt ? 'flex' : 'none'; if (alt) $('w2n').textContent = alt.label;
   $('w1n').textContent = u.def.gun ? u.def.gunLabel || (u.def.gun.kind === 'shell' ? 'Main guns' : 'Machine guns') : 'Unarmed';

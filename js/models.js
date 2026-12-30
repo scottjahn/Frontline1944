@@ -1471,14 +1471,14 @@ function splitAir(g, xMin, zTail, xTail) {
   return g;
 }
 // [xMin, zTail, xTail] for the aircraft that are not split as they are built (jets split themselves)
-const AIR_SPLIT = { fighter: [1.2, -5.2, 3.2], bomber: [1.8, -9.5, 7], b52: [2.6, -20, 10], a10: [2.5, -7, 5], jetbomber: [2.0, -12, 8], jetliner: [2.6, -11.5, 7], drone: [1.0, -4.6, 3] };
+const AIR_SPLIT = { fighter: [1.2, -5.2, 3.2], divebomber: [1.2, -5.2, 3.2], bomber: [1.8, -9.5, 7], b52: [2.6, -20, 10], a10: [2.5, -7, 5], jetbomber: [2.0, -12, 8], jetliner: [2.6, -11.5, 7], drone: [1.0, -4.6, 3] };
 function buildModel(d, team) {
   const g = buildBase(d, team), sp = AIR_SPLIT[d.model];
   if (sp && !g.userData.wingG) splitAir(g, sp[0], sp[1], sp[2]);
   return g;
 }
 function buildBase(d, team) {
-  const era = eraModel(d, team); if (era) return era;           // D-Day, medieval and space models (eramodels.js)
+  const era = eraModel(d, team) || vehModel(d, team); if (era) return era;           // D-Day, medieval and space models (eramodels.js)
   switch (d.model) {
     case 'f117': return mF117(team, d);
     case 'f14': return mF14(team, d);

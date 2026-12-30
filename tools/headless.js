@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..');
 const front = process.argv[2] || 'eu', minutes = +(process.argv[3] || 6);
 
 globalThis.FRONTLINE_FRONT = front;
-for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
+for (const f of ['js/vendor/three.min.js', 'js/mapdraw.js', 'js/theatres.js', 'js/eras.js', 'js/vehicles.js', 'js/missions.js', 'js/front.js', 'js/defs.js', 'js/world.js', 'js/sim.js'])
   vm.runInThisContext(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
 const run = code => vm.runInThisContext(code);
 
