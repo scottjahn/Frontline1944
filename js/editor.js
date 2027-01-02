@@ -14,8 +14,12 @@ const TOOLS = [
   { id: 'forest', label: 'Forest', col: '#264a24' },
   { id: 'flat', label: 'Flatten', col: '#c9c08f' },
   { id: 'cliff', label: 'Cliffs', col: '#e6e2d6' },
-  { id: 'beach', label: 'Beach', col: '#e2cf8f' }
+  { id: 'beach', label: 'Beach', col: '#e2cf8f' },
+  { id: 'storm', label: 'Storm', col: '#8a5ad0' }
 ];
+const STORMS = [0, 'medium waves', 'sinks life rafts', 'sinks 1 in 10 patrol boats', 'sinks 1 in 10 destroyers', 'sinks 1 in 10 cruisers and submarines', 'sinks 1 in 10 battleships and carriers', 'tears planes apart', 'wrecks buildings on shore', 'sinks almost every ship', 'super giant waves, and the sea rises a mile and a half: everything in it is destroyed'];
+let level = 5;
+const stormCss = (l, a) => l >= 10 ? `rgba(255,60,60,${a})` : l >= 7 ? `rgba(255,140,60,${a})` : l >= 4 ? `rgba(190,120,255,${a})` : `rgba(130,190,255,${a})`;
 let map = null, B = null, tool = 'land', brush = 260, sel = null, drag = null, stroke = null, hover = null, dirty = true;
 const undo = [], redo = [];
 
@@ -137,6 +141,12 @@ function render() {
       lbl('✈', x, y - 8);
     }
   }
+  // permanent storms: a ring with its strength, and a spiral
+  for (const q of map.stamps) if (q[0] === 'storm') {
+    const p = P(q[1], q[2]), r = q[3] * K, l = q[4] || 5; c.beginPath(); c.arc(p[0], p[1], r, 0, 6.283); c.fillStyle = stormCss(l, 0.22); c.fill(); c.strokeStyle = stormCss(l, 0.95); c.lineWidth = 2.5; c.stroke();
+    c.lineWidth = 2; for (let a = 0; a < 2; a++) { c.beginPath(); for (let i = 0; i <= 20; i++) { const t = i / 20, an = a * 3.14 + t * 5, d = r * 0.8 * t; c[i ? 'lineTo' : 'moveTo'](p[0] + Math.cos(an) * d, p[1] + Math.sin(an) * d); } c.stroke(); }
+    lbl('Storm level ' + l, p[0], p[1] + 4);
+  }
   // brush
   if (tool !== 'move' && hover && hover.brush) {
     c.beginPath(); c.arc(hover.brush[0], hover.brush[1], brush * K, 0, 6.283); c.lineWidth = 1.5; c.strokeStyle = 'rgba(255,255,255,.85)'; c.stroke();
@@ -180,6 +190,12 @@ cv.addEventListener('pointerdown', e => {
     if (m) { snapshot(); drag = m; }
     return;
   }
+  if (tool === 'storm') {            // one storm a click; clicking a storm takes it away (or changes its strength)
+    const i = map.stamps.findIndex(s => { if (s[0] !== 'storm') return false; const p = P(s[1], s[2]); return Math.hypot(p[0] - x, p[1] - y) < Math.max(12, s[3] * K * 0.5); });
+    snapshot(); if (i >= 0) { const s = map.stamps.splice(i, 1)[0]; if ((s[4] || 5) !== level) map.stamps.push(['storm', s[1], s[2], s[3], level]); changed(); return; }
+    if (map.stamps.filter(s => s[0] === 'storm').length >= 8) { $('status').textContent = 'Eight storms is the most a map can have'; undo.pop(); return; }
+    const q = LLof(x, y); map.stamps.push(['storm', q[0], q[1], Math.round(Math.max(250, brush)), level]); changed(); return;
+  }
   snapshot(); stroke = { last: null }; addStamp(x, y);
 });
 cv.addEventListener('pointermove', e => {
@@ -202,13 +218,15 @@ cv.addEventListener('pointerleave', () => { if (!drag && !stroke) { hover = null
 cv.addEventListener('wheel', e => { if (tool === 'move') return; e.preventDefault(); setBrush(brush * (e.deltaY > 0 ? 0.9 : 1.1)); }, { passive: false });
 
 // ---- side panel
-function setTool(id) { tool = id; for (const b of $('tools').children) b.classList.toggle('on', b.dataset.id === id); hover = null; dirty = true; }
+function setTool(id) { tool = id; for (const b of $('tools').children) b.classList.toggle('on', b.dataset.id === id); $('stormRow').style.display = id === 'storm' ? '' : 'none'; if (id === 'storm' && brush < 600) setBrush(900); hover = null; dirty = true; }
 function setBrush(v) { brush = Math.max(40, Math.min(1400, Math.round(v / 10) * 10)); $('size').value = brush; $('sizeV').textContent = (brush / 1000).toFixed(2) + ' km'; dirty = true; }
 TOOLS.forEach((t, i) => {
   const b = document.createElement('button'); b.dataset.id = t.id;
-  b.innerHTML = `<i style="background:${t.col}"></i>${t.label}<kbd>${i + 1}</kbd>`; b.onclick = () => setTool(t.id); $('tools').append(b);
+  b.innerHTML = `<i style="background:${t.col}"></i>${t.label}<kbd>${(i + 1) % 10}</kbd>`; b.onclick = () => setTool(t.id); $('tools').append(b);
 });
 $('size').oninput = e => setBrush(+e.target.value);
+function setLevel(v) { level = v; $('level').value = v; $('levelV').textContent = v; $('levelT').textContent = `Level ${v}: ${STORMS[v]}.`; }
+$('level').oninput = e => setLevel(+e.target.value);
 function textInput(value, onCommit, max) {
   const inp = document.createElement('input'); inp.type = 'text'; inp.value = value; inp.maxLength = max || 32;
   let snap = false;
@@ -308,7 +326,7 @@ function validMap(m) {
   const T = THEATRES[m.base], o = newMapFrom(m.base, str(m.name, 'Imported map'), 'sea');
   o.coast = !!m.coast;
   if (!Array.isArray(m.stamps)) fail('no terrain');
-  o.stamps = m.stamps.filter(s => Array.isArray(s) && STAMP_KINDS.includes(s[0]) && [s[1], s[2], s[3]].every(Number.isFinite)).map(s => [s[0], s[1], s[2], Math.max(1, Math.min(40000, s[3]))]);
+  o.stamps = m.stamps.filter(s => Array.isArray(s) && STAMP_KINDS.includes(s[0]) && [s[1], s[2], s[3]].every(Number.isFinite)).map(s => [s[0], s[1], s[2], Math.max(1, Math.min(40000, s[3]))].concat(s[0] === 'storm' ? [Math.max(1, Math.min(10, Math.round(+s[4]) || 5))] : []));
   if (!Array.isArray(m.lanes) || m.lanes.length !== 3 || !m.lanes.every(l => Array.isArray(l) && l.length === 9 && l.every(isLL))) fail('capture points are missing');
   o.lanes = m.lanes;
   if (!Array.isArray(m.homeNodes) || m.homeNodes.length !== 5 || !m.homeNodes.every(isLL)) fail('homeland points are missing');
@@ -327,12 +345,12 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); return; }
-  const n = +e.key; if (n >= 1 && n <= TOOLS.length) setTool(TOOLS[n - 1].id);
+  const n = e.key === '0' ? 10 : +e.key; if (n >= 1 && n <= TOOLS.length) setTool(TOOLS[n - 1].id);
   if (e.key === '[') setBrush(brush * 0.85); if (e.key === ']') setBrush(brush * 1.15);
 });
 
 // ---- start: the map in the address bar, else the last one edited, else a new one
-setBrush(260); setTool('land');
+setBrush(260); setTool('land'); setLevel(5);
 {
   const want = new URLSearchParams(location.search).get('map'), list = loadMaps().sort((a, b) => (b.updated || 0) - (a.updated || 0));
   const m = list.find(x => x.id === want) || list[0];

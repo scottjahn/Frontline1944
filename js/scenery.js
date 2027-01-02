@@ -1,6 +1,7 @@
 'use strict';
 // ---------- what the battlefield looks like: terrain mesh, water, trees, sky, rain, snow and icebergs ----------
 // Reads the conditions from World (world.js) and only ever draws them; the rules never look in here.
+const UP_Y = new THREE.Vector3(0, 1, 0);
 const Scenery = {
   cur: null, ice: new Map(),
 
@@ -20,15 +21,16 @@ const Scenery = {
     Waves.init(scene, small); this.waterMesh = Waves.mesh;
     Grass.init(scene, small);
 
-    // trees
-    const tg = new THREE.ConeGeometry(3, 9, 6); tg.translate(0, 5.5, 0);
-    this.treeMat = new THREE.MeshLambertMaterial({ color: s.tree });
-    const NS = TH.trees !== undefined ? TH.trees : 7000, NF = TERRAIN.some(s => s[0] === 'forest') ? 12000 : 0, N = NS + NF; this.trees = new THREE.InstancedMesh(tg, this.treeMat, N);
+    // trees: firs and round leafy ones, each with a trunk
+    const fir = paintedGeo([[new THREE.ConeGeometry(3, 8.6, 6, 1, true), 0xffffff, 0, 5.9, 0], [new THREE.CylinderGeometry(0.35, 0.5, 2.6, 3, 1, true), 0xa07850, 0, 0.9, 0]]),
+      oak = paintedGeo([[new THREE.IcosahedronGeometry(3.1, 0).scale(1, 0.95, 1), 0xf0ffb8, 0, 6.2, 0], [new THREE.CylinderGeometry(0.4, 0.6, 4.4, 3, 1, true), 0x9a7450, 0, 1.8, 0]]);
+    this.treeMat = new THREE.MeshLambertMaterial({ color: s.tree, vertexColors: true, side: small ? THREE.FrontSide : THREE.DoubleSide });
+    const NS = TH.trees !== undefined ? TH.trees : 7000, NF = TERRAIN.some(s => s[0] === 'forest') ? 12000 : 0, N = NS + NF; this.trees = new THREE.InstancedMesh(fir, this.treeMat, N); this.oaks = new THREE.InstancedMesh(oak, this.treeMat, N); let co = 0; const hot = TH.ground === 'sand';
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
     let c = 0, guard = 0;
     const woodStamps = TERRAIN.filter(s => s[0] === 'forest').map(s => { const p = LL(s[1], s[2]); return [p.x, p.z, s[3]]; });
-    while (c < N && guard++ < 400000) {
-      const woods = c >= NS || guard > 150000; if (woods && !NF) break;
+    while (c + co < N && guard++ < 400000) {
+      const woods = c + co >= NS || guard > 150000; if (woods && !NF) break;
       let x, z;
       if (woods) { const w = woodStamps[(Math.random() * woodStamps.length) | 0], a = rnd(0, 6.283), r = Math.sqrt(Math.random()) * w[2]; x = w[0] + Math.sin(a) * r; z = w[1] + Math.cos(a) * r; }
       else { x = rnd(-MAP.x - 300, MAP.x + 300); z = rnd(-MAP.z - 300, MAP.z + 300); }
@@ -38,12 +40,15 @@ const Scenery = {
       for (const b of BASE) if (Math.abs(x - b.x) < 260 && Math.abs(z - b.z) < 170) ok = false;
       for (const a of AIRPORT) if (Math.abs(x - a.x) < 330 && Math.abs(z - a.z) < 190) ok = false;
       for (const q of POINTS) if (!q.sea && Math.abs(x - q.x) < 150 && Math.abs(z - q.z) < 150) ok = false;
+      for (const t of TOWNS) if (Math.abs(x - t.x) < t.r + 12 && Math.abs(z - t.z) < t.r + 12) ok = false;
       if (!ok) continue;
       const k = rnd(0.7, 1.5);
-      ps.set(x, terrainH(x, z) - 0.5, z); sc.set(k, k, k); m.compose(ps, q, sc); this.trees.setMatrixAt(c++, m);
+      ps.set(x, terrainH(x, z) - 0.5, z); sc.set(k, k, k); q.setFromAxisAngle(UP_Y, Math.random() * 6.283); m.compose(ps, q, sc);
+      if (!hot && terrainH(x, z) < 45 && vnoise(x / 260, z / 260) + Math.random() * 0.5 > 0.72) this.oaks.setMatrixAt(co++, m); else this.trees.setMatrixAt(c++, m);
     }
-    this.trees.count = c; scene.add(this.trees);
+    this.trees.count = c; this.oaks.count = co; scene.add(this.trees, this.oaks);
     if (this.initProps) this.initProps(scene);
+    Wild.init(scene);
     this.initWeather(scene);
   },
 
@@ -100,8 +105,22 @@ const Scenery = {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
     geo.computeVertexNormals();
-    this.terrain = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.terrain = new THREE.Mesh(geo, this.groundMat());
     scene.add(this.terrain);
+  },
+  // the ground's texture: a tile of grit and tufts laid over the colours at two sizes, so it never looks like a repeating pattern
+  groundMat() {
+    const t = tex('ground', 256, 256, (c, S, h, R) => {
+      c.fillStyle = '#808080'; c.fillRect(0, 0, S, S); for (let i = 0; i < 70; i++) { const v = 128 + (R() - 0.5) * 60 | 0; c.fillStyle = `rgba(${v},${v},${v},.35)`; blob(c, S, R() * S, R() * S, 8 + R() * 22, R); }
+      for (let i = 0; i < 5200; i++) { const v = R() < 0.5 ? 60 + R() * 50 | 0 : 150 + R() * 70 | 0; c.fillStyle = `rgba(${v},${v},${v},.45)`; c.fillRect(R() * S, R() * S, 1 + R() * 2, 1 + R() * 4); }
+    }); t.anisotropy = 8;
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.onBeforeCompile = s => {
+      s.uniforms.uGround = { value: t };
+      s.vertexShader = 'varying vec2 vGr;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGr = position.xz;');
+      s.fragmentShader = 'uniform sampler2D uGround; varying vec2 vGr;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float gz = gl_FragCoord.z / gl_FragCoord.w; float gN = texture2D(uGround, vGr / 17.0).r, gM = texture2D(uGround, vGr.yx / 93.0).r, gL = texture2D(uGround, vGr / 610.0).r;
+        diffuseColor.rgb *= 1.0 + (gN - 0.5) * 0.85 * (1.0 - smoothstep(120.0, 900.0, gz)) + (gM - 0.5) * 0.8 * (1.0 - smoothstep(900.0, 4200.0, gz)) + (gL - 0.5) * 0.7;`);
+    }; return m;
   },
   // the height of the ground as it is drawn (the coarse squares cut corners compared with terrainH)
   meshH(x, z) {
@@ -148,12 +167,12 @@ const Scenery = {
 
   // visuals that follow the camera (runs every rendered frame)
   render(dt, cam, time) {
-    const c = this.cur, s = World.info;
+    const s = World.info, c = Wild.sky(this.cur, cam, dt); c.tree = this.cur.tree;     // the season's colours, changed by the hour and the weather
     this.scene.background.copy(c.sky); this.scene.fog.color.copy(c.sky); this.scene.fog.density = c.fog;
     this.hemi.intensity = 0.75 * c.light; this.sun.intensity = 0.8 * c.light;
     if (TH.space) { this.renderSpace(dt, cam, time); return; }
     this.treeMat.color.copy(c.tree);
-    Waves.render(dt, cam, c.sky, c.fog, c.light); Grass.render(dt, cam, c);
+    Wild.render(dt, cam); Waves.render(dt, cam, c.sky, c.fog, c.light); Grass.render(dt, cam, c);
     const seen = new Set();
     for (const b of World.icebergs) {
       let m = this.ice.get(b.id);
@@ -161,7 +180,7 @@ const Scenery = {
       m.position.set(b.x, World.water - b.r * 0.15 * b.k + Waves.height(b.x, b.z) * 0.6, b.z); m.scale.setScalar(Math.max(0.01, b.k)); seen.add(b.id);
     }
     for (const [id, m] of this.ice) if (!seen.has(id)) { this.scene.remove(m); this.ice.delete(id); }
-    const raining = s.rain && World.seasonT > 2, snowing = s.snow && World.seasonT > 2;
+    const raining = (s.rain && World.seasonT > 2) || Wild.k.rain > 0.3, snowing = s.snow && World.seasonT > 2;
     this.rain.visible = raining; this.snow.visible = snowing;
     if (raining) {
       const a = this.rain.geometry.attributes.position, o = this.rainOff;

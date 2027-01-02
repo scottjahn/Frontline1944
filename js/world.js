@@ -3,7 +3,7 @@
 // The outlines in LAND (theatres.js) are painted onto a small grid and turned into a signed distance field:
 // how far each spot is from the coast (+ inland, - out to sea). The terrain, the AI's route-finding and
 // all "is this land or water" questions read from it.
-const SDF = { w: 1400, h: 750, cell: 10, d: null };
+const SDF = { w: 1400, h: 750, cell: MAP.x / 700, d: null };
 function sdfPx(lon, lat) { const p = LL(lon, lat); return [(p.x + MAP.x) / SDF.cell, (p.z + MAP.z) / SDF.cell]; }
 (function buildSDF() {
   const w = SDF.w, h = SDF.h, mask = rasterLand(w, h, LAND, TERRAIN, sdfPx, 1 / SDF.cell), n = w * h, BIG = 1e6;
@@ -189,6 +189,7 @@ const SEASON_LEN = 75, SEASON_FADE = 9;
 // how fast crews reload, and the icebergs. What it all looks like is in scenery.js.
 const World = {
   water: 0, vis: 1, reload: 1, season: 0, seasonT: 0, icebergs: [], onSeason: null,
+  surge: 0, dim: 1,                       // floods raise the sea, night shortens how far anyone sees (hazards.js)
   cur: null,
 
   reset() {
@@ -208,7 +209,7 @@ const World = {
     }
     const s = this.info, c = this.cur, k = Math.min(1, dt / SEASON_FADE * 3);
     c.water = lerp(c.water, s.water, k * 0.6); c.vis = lerp(c.vis, s.vis, k);
-    this.water = c.water; this.vis = c.vis; this.reload = s.reload;
+    this.water = c.water + this.surge; this.vis = c.vis * this.dim; this.reload = s.reload;
     const winter = !!s.ice;
     for (let i = this.icebergs.length - 1; i >= 0; i--) {
       const b = this.icebergs[i];

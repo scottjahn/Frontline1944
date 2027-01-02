@@ -77,13 +77,27 @@ function skin(kind, a, b, c2, tile) {
     } else if (kind === 'tread') {
       for (let y = 0; y < S; y += 16) { c.fillStyle = css(b); c.fillRect(0, y, S, 7); c.fillStyle = 'rgba(255,255,255,.12)'; c.fillRect(0, y, S, 1); }
       c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(S * 0.46, 0, S * 0.08, S); grit(c, S, R, 900, 0.1);
+    } else if (kind === 'digital') {
+      for (const [col, n] of [[css(b), 420], [css(c2), 300]]) { c.fillStyle = col; for (let i = 0; i < n; i++) c.fillRect(Math.floor(R() * 32) * 8, Math.floor(R() * 32) * 8, 8 * (1 + Math.floor(R() * 3)), 8 * (1 + Math.floor(R() * 2))); }
+      grit(c, S, R, 900, 0.06); panelLines(c, S, 64, 0.16);
+    } else if (kind === 'brick') {
+      c.fillStyle = css(b); c.fillRect(0, 0, S, S); for (let y = 0; y < S; y += 16) for (let x = -32; x < S; x += 32) { const q = 0.82 + R() * 0.3; c.fillStyle = '#' + new THREE.Color(a).multiplyScalar(Math.min(1.15, q)).getHexString(); c.fillRect(x + (y / 16 % 2) * 16 + 1, y + 1, 30, 14); }
+      grit(c, S, R, 1600, 0.08);
+    } else if (kind === 'tiles') {
+      for (let y = 0; y < S; y += 32) for (let x = 0; x < S; x += 32) { const q = 0.8 + R() * 0.35, o = (y / 32 % 2) * 16; c.fillStyle = '#' + new THREE.Color(a).multiplyScalar(Math.min(1.15, q)).getHexString(); c.fillRect(x + o, y, 31, 32); if (o) c.fillRect(x + o - S, y, 31, 32); c.fillStyle = css(b); c.fillRect(x, y + 27, 32, 5); }
+      grit(c, S, R, 1000, 0.07);
+    } else if (kind === 'stucco' || kind === 'concrete') {
+      c.globalAlpha = 0.35; c.fillStyle = css(b || 0x77756e); for (let i = 0; i < 12; i++) blob(c, S, R() * S, R() * S, 12 + R() * 22, R); c.globalAlpha = 1; grit(c, S, R, 3200, 0.07);
+      if (kind === 'concrete') { c.fillStyle = 'rgba(0,0,0,.22)'; for (let v = 0; v < S; v += 64) { c.fillRect(0, v, S, 2); c.fillRect(v, 0, 1, S); } }
+    } else if (kind === 'awning') {
+      c.fillStyle = css(b); for (let x = 0; x < S; x += 64) c.fillRect(x, 0, 32, S); grit(c, S, R, 500, 0.05);
     } else if (kind === 'canvas') {
       c.fillStyle = 'rgba(0,0,0,.06)'; for (let v = 0; v < S; v += 3) { c.fillRect(v, 0, 1, S); c.fillRect(0, v, S, 1); }
       for (let x = 0; x < S; x += 64) { const g = c.createLinearGradient(x, 0, x + 64, 0); g.addColorStop(0, 'rgba(0,0,0,.28)'); g.addColorStop(0.25, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(0,0,0,.2)'); c.fillStyle = g; c.fillRect(x, 0, 64, S); }
       c.fillStyle = 'rgba(40,30,15,.12)'; for (let i = 0; i < 12; i++) blob(c, S, R() * S, R() * S, 10 + R() * 14, R);
     }
   });
-  const m = new THREE.MeshLambertMaterial({ map: t }); m.userData.tile = tile;
+  const m = new THREE.MeshLambertMaterial({ map: t }); m.userData.tile = tile; m.userData.kind = kind;
   return MatCache[key] = m;
 }
 function airSkin(team, tile) { return team === ALLY ? skin('camo', 0x5d6b45, 0x48563a, 0x717d54, tile || 8) : skin('splinter', 0x69737c, 0x47584e, 0x868f96, tile || 8); }
@@ -355,8 +369,8 @@ function mMerchant(team, d) {
 }
 function mHouse(team) {
   const g = new THREE.Group(), tm = teamMat(team);
-  bx(g, 8, 5, 7, mat(team === ALLY ? 0xe6dcc0 : 0xcfc8b8), 0, 2.5, 0);
-  const r = part(g, new THREE.ConeGeometry(6.4, 3.4, 4), mat(team === ALLY ? 0x8f3a2a : 0x4a4038), 0, 6.7, 0);
+  bx(g, 8, 5, 7, team === ALLY ? skin('brick', 0xb5654a, 0xd8cdb8, 0, 4) : skin('stucco', 0xcfc8b8, 0xa59d8a, 0, 6), 0, 2.5, 0);
+  const r = part(g, new THREE.ConeGeometry(6.4, 3.4, 4), skin('tiles', team === ALLY ? 0x8f3a2a : 0x4a4038, 0x2c221c, 0, 5), 0, 6.7, 0);
   r.rotation.y = Math.PI / 4; r.scale.z = 0.9;
   bx(g, 1, 2.6, 1, mat(0x6b4a3a), 2.2, 6.8, 1);
   bx(g, 1.4, 2.6, 0.2, mat(0x5a3d22), 0, 1.3, 3.55);
@@ -366,7 +380,7 @@ function mHouse(team) {
 }
 function mFactory(team) {
   const g = new THREE.Group(), tm = teamMat(team);
-  const brick = mat(team === ALLY ? 0x9a5a44 : 0x6f6a64), roof = mat(0x4a4d50);
+  const brick = team === ALLY ? skin('brick', 0xa9583f, 0x7e4636, 0, 5) : skin('brick', 0x77706a, 0x55504a, 0, 5), roof = skin('tiles', 0x53575b, 0x34373a, 0, 5);
   bx(g, 20, 8, 13, brick, 0, 4, 0);
   for (let i = 0; i < 4; i++) { const r = bx(g, 4.8, 2.4, 13, roof, -7.5 + i * 5, 8.6, 0); r.rotation.z = 0.35; }
   cyl(g, 0.9, 1.2, 14, brick, 7.5, 7, -4, 'y'); cyl(g, 0.9, 1.2, 12, brick, 4.5, 6, -4, 'y');
@@ -391,7 +405,7 @@ function mAAGun(team) {
 }
 function mHQ(team) {
   const g = new THREE.Group(), tm = teamMat(team);
-  const wall = mat(team === ALLY ? 0xb8b39a : 0x86837c), roof = mat(0x4c4f48);
+  const wall = skin('brick', team === ALLY ? 0xbdb79c : 0x8b8881, team === ALLY ? 0x8f8a74 : 0x625f59, 0, 6), roof = skin('concrete', 0x5c5f58, 0x3e403a, 0, 8);
   bx(g, 24, 9, 16, wall, 0, 4.5, 0);
   bx(g, 25, 1, 17, roof, 0, 9.5, 0);
   bx(g, 7, 16, 7, wall, 0, 8, -2);
@@ -404,7 +418,7 @@ function mHQ(team) {
 }
 function mDock(team) {
   const g = new THREE.Group(), tm = teamMat(team);
-  const wood = mat(0x6e5a40), dark = mat(0x2d3033);
+  const wood = skin('planks', 0x7e684a, 0, 0, 7), dark = mat(0x2d3033);
   bx(g, 14, 1.2, 70, wood, 0, 4.4, 30);
   for (let i = 0; i < 7; i++) { bx(g, 1, 12, 1, wood, 6, -1, i * 11 - 2); bx(g, 1, 12, 1, wood, -6, -1, i * 11 - 2); }
   bx(g, 12, 6, 10, mat(0x7f7466), 0, 6, -8);
@@ -1478,7 +1492,7 @@ function buildModel(d, team) {
   return g;
 }
 function buildBase(d, team) {
-  const era = eraModel(d, team) || vehModel(d, team); if (era) return era;           // D-Day, medieval and space models (eramodels.js)
+  const era = eraModel(d, team) || vehModel(d, team) || giantModel(d, team); if (era) return era;           // D-Day, medieval and space models (eramodels.js)
   switch (d.model) {
     case 'f117': return mF117(team, d);
     case 'f14': return mF14(team, d);

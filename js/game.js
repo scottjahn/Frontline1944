@@ -109,6 +109,7 @@ function wireOut() {
 function makeView(u) {
   // painted as its own side's vehicle (buildings: as its army's), banded in the colour of the army fielding it
   const d = u.def, k = d.team !== undefined ? d.team : KIT[u.team], v = { mesh: buildModel(d, k), team: k, people: [], chute: null, fxT: rnd(0, 1), seen: 0 };
+  if (u.camo) paintCamo(v.mesh, u.camo);
   scene.add(v.mesh); views.set(u.id, v);
   if (d.domain === 'bld' && d.model !== 'dock' && d.model !== 'seafort' && !(d.model === 'hq' && SEA_AT(u.team)) && d.people) addPeople(u, v);
   return v;
@@ -167,11 +168,16 @@ function syncUnit(u, v, dt) {
     v.fxT -= dt; if (v.fxT <= 0) { v.fxT = 0.3; centerOf(u, TC); TC.y += 1.5; smokeFx(TC, d.len ? 3.5 : 1.6, u.hp < u.maxHp * 0.25 ? 0x151515 : 0x555555); }
   }
 }
-function dropView(id, v) { scene.remove(v.mesh); for (const p of v.people) scene.remove(p.mesh); views.delete(id); }
+function dropView(id, v) { v.mesh.visible = true; scene.remove(v.mesh); for (const p of v.people) scene.remove(p.mesh); views.delete(id); }
 let viewFrame = 0;
+// too far away to be more than a speck on the screen: not drawn (a big battle has hundreds of soldiers out of sight)
+function bigEnough(u) {
+  const d = u.def, s = d.len ? d.len / 2 : d.role === 'infantry' || PERSON[d.role] ? 2.6 : d.domain === 'bld' ? 24 : Math.max(d.radius || 6, 6);
+  return u === me.unit || u.pos.distanceTo(camera.position) < s * 420 * 60 / camera.fov;
+}
 function syncView(dt) {
   viewFrame++;
-  for (const u of units) { const v = views.get(u.id) || makeView(u); v.seen = viewFrame; syncUnit(u, v, dt); }
+  for (const u of units) { const v = views.get(u.id) || makeView(u); v.seen = viewFrame; syncUnit(u, v, dt); v.mesh.visible = bigEnough(u); }
   for (const [id, v] of views) if (v.seen !== viewFrame) dropView(id, v);
   syncProjs(dt); syncPoints();
   if (frontVer !== frontSeen) { frontSeen = frontVer; refreshFront(); }
@@ -445,6 +451,8 @@ const PLOOK = {
   flame: [new THREE.SphereGeometry(0.9, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.7 })], fireball: [new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffb040 })],
   laser: [new THREE.BoxGeometry(0.22, 0.22, 9), [0xff4a4a, 0x7dff5a].map(c => new THREE.MeshBasicMaterial({ color: c }))], plasma: [new THREE.SphereGeometry(1.15, 8, 6), [0x6fc8ff, 0xc77bff].map(c => new THREE.MeshBasicMaterial({ color: c }))]
 };
+PGEO.agm = new THREE.CylinderGeometry(0.34, 0.34, 4.2, 6).rotateX(Math.PI / 2); PGEO.ggm = new THREE.CylinderGeometry(0.16, 0.62, 7, 7).rotateX(Math.PI / 2);
+PLOOK.agm = [PGEO.agm, new THREE.MeshLambertMaterial({ color: 0xd8dade, emissive: 0x333333 })]; PLOOK.ggm = [PGEO.ggm, new THREE.MeshLambertMaterial({ color: 0xe8e4d4, emissive: 0x333333 })];
 function projMesh(p) { const k = PLOOK[p.look]; return k ? new THREE.Mesh(k[0], Array.isArray(k[1]) ? k[1][p.team === AXIS ? 1 : 0] : k[1]) : new THREE.Mesh(PGEO[p.kind], PMAT[p.kind]); }
 function syncProjs(dt) {
   for (const p of projs) {
@@ -472,8 +480,8 @@ function lightCss(t) { const c = TEAM_COL[t]; return `rgb(${(c >> 16) + 255 >> 1
 // which way a capture point's progress bar is heading, and in whose colour
 function progCss(p, light) { const t = WAR ? p.by : p.prog > 0 ? ALLY : AXIS; return t < 0 ? '#ccc' : light ? lightCss(t) : TEAM_CSS[t]; }
 // Warlords: what an army is called on screen (its player's name, or its colour)
-function lordName(t) { if (SKIRMISH) return SIDE_PL[t][0].toUpperCase() + SIDE_PL[t].slice(1); const r = (Online.roster || []).find(q => q[2] === t); return r ? r[1] : t === me.team ? 'You' : TEAM_NAME[t] + ' warlord'; }
-function lordLabel(t) { const n = lordName(t); return SKIRMISH || n.endsWith(' warlord') ? n : `${n} (${TEAM_NAME[t]})`; }
+function lordName(t) { if (TH.world) return TH.countries[t]; if (SKIRMISH) return SIDE_PL[t][0].toUpperCase() + SIDE_PL[t].slice(1); const r = (Online.roster || []).find(q => q[2] === t); return r ? r[1] : t === me.team ? 'You' : TEAM_NAME[t] + ' warlord'; }
+function lordLabel(t) { const n = lordName(t); return SKIRMISH || TH.world || n.endsWith(' warlord') ? n : `${n} (${TEAM_NAME[t]})`; }
 function initPoints() {
   for (const p of POINTS) {
     const b = new THREE.Mesh(BEAM_GEO, new THREE.MeshBasicMaterial({ color: ownerHex(p.owner), transparent: true, opacity: 0.17, depthWrite: false, side: THREE.DoubleSide }));
@@ -511,6 +519,8 @@ function onControl(u) {
   $('vdomain').textContent = (PERSON[u.def.role] ? 'Survivor' : u.def.kindName ? u.def.kindName : TH.kinds && TH.kinds[u.def.domain] ? TH.kinds[u.def.domain] : u.def.heli ? 'Helicopter' : u.def.sub ? 'Submarine' : { air: 'Aircraft', land: 'Ground forces', sea: 'Warship' }[u.def.domain]) + ' · crew ' + u.def.crew;
   const alt = altOf(u);
   $('w2row').style.display = alt ? 'flex' : 'none'; if (alt) $('w2n').textContent = alt.label;
+  const more = moreWeapons(u.def);
+  [3, 4].forEach((n, i) => { const a = more[i]; $(`w${n}row`).style.display = a ? 'flex' : 'none'; $('touch').classList.toggle('no' + n, !a); if (a) { $(`w${n}n`).textContent = a.label; $('tW' + n).textContent = isMsl(a) ? 'Missile' : a.label.replace(/ fire$/i, '').split(' ').pop(); } });
   $('w1n').textContent = u.def.gun ? u.def.gunLabel || (u.def.gun.kind === 'shell' ? 'Main guns' : 'Machine guns') : 'Unarmed';
   const tc = $('touch'); tc.classList.toggle('heli', !!(u.def.heli || u.def.gunship)); tc.classList.toggle('sub', !!(u.def.sub || u.def.gunship || u.def.combo)); tc.classList.toggle('noalt', !alt);
   tc.classList.toggle('air', u.def.domain === 'air' && !TH.noChutes);
@@ -587,6 +597,12 @@ function playerLock() {
   if (zoomTarget && zoomTarget.def.domain === 'air' && !zoomTarget.dead) return zoomTarget;
   return airLock(me.team, camera.position, aimDir, 0.3, a.range);
 }
+// the same for missiles that hit tanks, ships and buildings
+function groundLock() {
+  const u = me.unit; if (!u) return null; const w = [altOf(u)].concat(moreWeapons(u.def)).filter(a => a && HITS_GROUND[a.kind]); if (!w.length) return null;
+  if (zoomTarget && zoomTarget.def.domain !== 'air' && !zoomTarget.dead) return zoomTarget;
+  return airLock(me.team, camera.position, aimDir, u.def.domain === 'air' ? 0.2 : 0.14, Math.max(...w.map(a => a.range)), true);
+}
 // what you are doing with the controls this frame, handed to the battle
 function fillControls() {
   const c = me.ctl, k = input.keys, on = state === 'playing' && !!me.unit;
@@ -594,6 +610,7 @@ function fillControls() {
   c.w = on && !!k.KeyW; c.s = on && !!k.KeyS; c.a = on && !!k.KeyA; c.d = on && !!k.KeyD; c.e = on && !!k.KeyE; c.q = on && !!k.KeyQ;
   c.fire = on && input.fire; c.alt = on && !!k.Space;
   c.yaw = camYaw; c.aimDir.copy(aimDir); c.aimPoint.copy(aimPoint); c.lock = on ? playerLock() : null;
+  c.w3 = on && !!k.KeyR; c.w4 = on && !!k.KeyF; c.glock = on ? groundLock() : null;
 }
 function updateCamera(dt) {
   if (state === 'menu') {
@@ -695,7 +712,7 @@ function toggleMap(on) {
 }
 function renderMenu() {
   const a = Account.data, mode = state;
-  $('menuTitle').textContent = mode === 'dead' ? 'Vehicle lost' : mode === 'map' ? (WAR ? 'Battle map' : 'Campaign map') : LORDS ? 'Warlords' : (TH.game || 'Frontline 1944');
+  $('menuTitle').textContent = mode === 'dead' ? 'Vehicle lost' : mode === 'map' ? (WAR ? 'Battle map' : 'Campaign map') : LORDS && !TH.world ? 'Warlords' : (TH.game || 'Frontline 1944');
   const where = TH.landing && TH.landing.team === me.team ? 'the fleet, a beach or a point you hold' : WAR ? 'your base or a point you hold' : 'a sector on the map';
   $('menuSub').textContent = mode === 'dead' ? `The wreck stays where it fell. Pick ${where} and a vehicle to rejoin the battle.`
     : mode === 'map' ? (Online.on ? 'The battle carries on. Redeploy to another sector or visit the Armory.' : 'The battle is paused. Redeploy to another sector, visit the Armory, or end the ' + (SKIRMISH ? 'battle' : 'operation') + ' and bank your credits.')
@@ -713,10 +730,10 @@ function renderMenu() {
     b.onclick = () => { if (k !== TH.id && !b.disabled) switchTheatre(k); }; ft.append(b);
   }
   {                                                         // Warlords: everyone for themselves
-    const b = document.createElement('button'); b.className = 'tab' + (LORDS ? ' on' : '');
+    const b = document.createElement('button'); b.className = 'tab' + (LORDS && !TH.world ? ' on' : '');
     b.innerHTML = 'Warlords<small>Everyone for themselves</small>';
-    b.disabled = (mode !== 'menu' || Online.code) && !LORDS; if (b.disabled) b.title = Online.code ? 'Leave the online battle first' : 'End the operation first';
-    b.onclick = () => { if (!LORDS && !b.disabled) switchTheatre('war4'); }; ft.append(b);
+    b.disabled = (mode !== 'menu' || Online.code) && !(LORDS && !TH.world); if (b.disabled) b.title = Online.code ? 'Leave the online battle first' : 'End the operation first';
+    b.onclick = () => { if (!(LORDS && !TH.world) && !b.disabled) switchTheatre('war4'); }; ft.append(b);
   }
   if (!Online.code && !WAR) for (const m of loadMaps()) {               // maps built in the map builder
     const k = 'map-' + m.id, b = document.createElement('button'); b.className = 'tab' + (k === TH.id ? ' on' : '');
@@ -733,7 +750,11 @@ function renderMenu() {
   if (WAR) {
     $('sectorInfo').innerHTML = (selCol < 0 ? (SEA_AT(me.team) ? 'Deploying with <b>your fleet</b>' : 'Deploying at <b>your base</b>' + (TH.noRunway ? '' : ' · runway and harbour')) : onBeach(selCol) ? `Landing at <b>${POINTS[selCol].name}</b> · ground forces go in by landing craft` : `Deploying at <b>${POINTS[selCol].name}</b>`) +
       (TH.landing && TH.landing.team === me.team ? ' · click a beach on the map to land there' : ' · click a point you hold on the map to deploy there') + (TH.goalLine ? ` · <b>${TH.goalLine(POINTS.map(p => p.owner))}</b>` : '');
-    if (LORDS && mode === 'menu' && !Online.code) {                  // single player: how many armies
+    if (TH.world && mode === 'menu') {                               // which country to be
+      const row = document.createElement('div'); row.className = 'warN'; row.innerHTML = '<span>Your country</span><select id="country" aria-label="Your country"></select>'; const s = row.lastChild;
+      for (const c of COUNTRIES.slice().sort((a, b) => a[1] < b[1] ? -1 : 1)) { const o = document.createElement('option'); o.value = c[0]; o.textContent = c[1]; o.selected = c[0] === TH.country; s.append(o); }
+      s.onchange = () => { try { localStorage.setItem(COUNTRY_KEY, s.value); } catch (e) { } location.reload(); }; $('sectorInfo').append(row);
+    } else if (LORDS && mode === 'menu' && !Online.code) {                  // single player: how many armies
       const row = document.createElement('div'); row.className = 'warN'; row.innerHTML = '<span>Armies</span>';
       for (let k = 2; k <= 8; k++) { const b = document.createElement('button'); b.className = 'tab' + (k === NTEAMS ? ' on' : ''); b.textContent = k; b.onclick = () => { if (k !== NTEAMS) switchTheatre('war' + k); }; row.append(b); }
       $('sectorInfo').append(row);
@@ -744,7 +765,7 @@ function renderMenu() {
   const tabs = $('menuTabs'); tabs.innerHTML = '';
   if ((menuTab === 'Hangar' || menuTab === 'Battle setup') && Online.code) menuTab = 'Deploy';
   if (menuTab === 'Hangar' && TH.only) menuTab = 'Deploy';
-  for (const t of !Online.code ? ['Deploy'].concat(TH.only ? [] : ['Hangar'], ['Battle setup', 'Armory', 'Play together']) : ['Deploy', 'Armory', 'Play together']) {
+  for (const t of !Online.code ? ['Deploy'].concat(TH.only ? [] : ['Hangar'], ['Battle setup', 'Armory'], TH.world ? [] : ['Play together']) : ['Deploy', 'Armory', 'Play together']) {
     const b = document.createElement('button'); b.className = 'tab' + (t === menuTab ? ' on' : ''); b.textContent = t;
     b.onclick = () => { menuTab = t; renderMenu(); }; tabs.append(b);
   }
@@ -807,6 +828,7 @@ function renderSetup() {
       }
     }
   }
+  renderNature(f, box, el);
   const n = el('div', 'note', box);
   n.textContent = 'Turned-off vehicles are never sent into battle by the computer (it picks others instead); the army size scales how many vehicles each side starts with and keeps in the field. ' +
     'Changes to which vehicles are used apply straight away; a new army size applies when a battle starts.' + (Online.code ? '' : ' Hosting an online battle uses these settings too.');
@@ -814,6 +836,19 @@ function renderSetup() {
   const rs = el('button', 'btn', row, state === 'menu' ? 'Restart the battle with these armies' : 'End this operation and restart with these armies');
   rs.onclick = () => { if (state !== 'menu' && !confirm('End this operation now (credits earned so far are banked) and start again?')) return; if (state !== 'menu') endBattle(); location.reload(); };
   const rd = el('button', 'btn alt', row, 'Back to normal armies'); rd.onclick = () => { localStorage.removeItem(FORCES_KEY); if (!Online.code) setForces(null); renderSetup(); };
+}
+// ---- nature in the Battle setup: how much of it there is, and (single player) setting a storm or a disaster off right now
+const SUMMON = { level: 5 };
+function renderNature(f, box, el) {
+  if (!NATURE_ON) return; const nat = f.nature = f.nature || {}, col = el('div', 'arm nature', box); el('div', 'k', col, 'Nature'); el('div', 't', col, 'Storms, disasters and animals');
+  for (const [k, name, opts] of [['storms', 'Hurricanes', [[0, 'Off'], [1, 'Normal'], [2, 'Wild']]], ['disasters', 'Disasters', [[0, 'Off'], [1, 'Normal'], [2, 'Wild']]], ['animals', 'Animals and snakes', [[0, 'Off'], [1, 'Normal'], [2, 'Wild']]], ['day', 'Day and night', [[0, 'Always day'], [1, 'On']]]]) {
+    const r = el('div', 'grrow', col); el('span', 'lbl', r, name); const cur = nat[k] === undefined ? 1 : nat[k];
+    for (const [v, t] of opts) { const b = el('button', 'tab' + (cur === v ? ' on' : ''), r, t); b.onclick = () => { nat[k] = v; saveForces(f); if (k === 'day' && !Online.code) Hazards.dayOn = v > 0; renderSetup(); }; }
+  }
+  if (Online.code) return;
+  const r = el('div', 'grrow', col); el('span', 'lbl', r, 'Strength'); const i = el('input', '', r); i.type = 'range'; i.min = 1; i.max = 10; i.value = SUMMON.level; i.setAttribute('aria-label', 'Strength, 1 to 10'); const o = el('span', 'lvl', r); const show = () => { o.textContent = `Level ${SUMMON.level}: ${STORM_TEXT[SUMMON.level]}`; }; show(); i.oninput = () => { SUMMON.level = +i.value; show(); };
+  const g = el('div', 'grrow', col); el('span', 'lbl', g, 'Start one now');
+  for (const [k, t] of [['hurricane', 'Hurricane'], ['tornado', 'Tornado'], ['earthquake', 'Earthquake'], ['tsunami', 'Tsunami'], ['flood', 'Flood'], ['wildfire', 'Wildfire']]) { const b = el('button', 'tab', g, t); b.onclick = () => { const p = selCol >= 0 && secPoints(selCol)[0]; if (Hazards.summon(k, SUMMON.level, me.unit ? me.unit.pos : p || null)) { b.textContent = t + ' ✓'; setTimeout(() => { b.textContent = t; }, 1500); } else { b.textContent = 'No room here'; setTimeout(() => { b.textContent = t; }, 1500); } }; }
 }
 // ---- playing together on the game server: host a battle and read out its code, or join one with a code
 function renderOnline() {
@@ -902,7 +937,9 @@ function renderNameRow() {
   i.onchange = save; i.onblur = save;
 }
 function renderStarters() {
-  const box = $('starters'); box.innerHTML = '';
+  const box = $('starters'); box.innerHTML = ''; const cr = document.createElement('div'); cr.className = 'camorow'; cr.innerHTML = '<span>Camouflage</span>';
+  for (const k in CAMOS) { const C = CAMOS[k], b = document.createElement('button'); b.className = 'camo' + (k === camoPick() ? ' on' : ''); b.textContent = C.label; const s = (C.cols || [0x6d7a4c, 0x8a8f94, 0x4d555e]).map((q, i) => '#' + ('00000' + (q || C.cols[0]).toString(16)).slice(-6)); b.style.backgroundImage = `linear-gradient(115deg, ${s[0]} 40%, ${s[1]} 40% 70%, ${s[2]} 70%)`; b.title = C.fits ? 'Hides you from the enemy where it matches the ground' : 'Just for looks'; b.onclick = () => { try { localStorage.setItem(CAMO_KEY, k); } catch (e) { } renderStarters(); }; cr.append(b); }
+  box.append(cr);
   const ids = SHOP.Air.concat(SHOP.Land, SHOP.Sea).map(i => sideId(i, me.team)).filter(id => id && !NONCOMBAT[DEFS[id].role] && Account.has(id) && !(Online.code && DEFS[id].custom));
   if (!ids.includes(lastBought)) lastBought = ids[0];
   const wait = state === 'map' && me.deployCd > 0 && !onFoot();
@@ -925,6 +962,8 @@ function renderStarters() {
   }
 }
 // the bombs or missiles you chose for each aircraft (kept between visits)
+const CAMO_KEY = 'frontline1944.camo';
+function camoPick() { try { const k = localStorage.getItem(CAMO_KEY); return CAMOS[k] ? k : 'std'; } catch (e) { return 'std'; } }
 const LOADS_KEY = 'frontline1944.loads';
 function loadsAll() { try { return JSON.parse(localStorage.getItem(LOADS_KEY)) || {}; } catch (e) { return {}; } }
 function loadOf(id) { const d = DEFS[id], k = loadsAll()[id]; return d && k && ordnanceOpts(d).includes(k) ? k : 'std'; }
@@ -963,17 +1002,17 @@ function deploy(id) {
   if (Online.code) {
     if (!Online.on || pendingDeploy) return;
     const p = pendingDeploy = { id, col: selCol, first };
-    Online.load = { id, load }; Online.send({ t: 'deploy', id, col: selCol, load }); lockPointer();
+    Online.load = { id, load }; Online.send({ t: 'deploy', id, col: selCol, load, camo: camoPick() }); lockPointer();
     setTimeout(() => { if (pendingDeploy === p) { pendingDeploy = null; if (document.exitPointerLock) document.exitPointerLock(); showMsg('The server could not deploy that vehicle. Try again.', 'bad'); } }, 4000);
     return;
   }
-  const u = deployPlayer(me, id, selCol, load); if (!u) return;     // your previous personal vehicle is withdrawn
+  const u = deployPlayer(me, id, selCol, load, camoPick()); if (!u) return;     // your previous personal vehicle is withdrawn
   enterBattle(id, selCol, first, u);
 }
 function enterBattle(id, col, first, u) {
   lastBought = id;
   state = 'playing'; $('menu').classList.remove('on'); $('shop').classList.remove('on'); $('hud').style.display = 'block';
-  if (first) { const s = World.info; showBanner(WAR ? (col < 0 ? (LORDS ? 'Warlords' : TH.game || TH.title) : secName(col)) : secName(col) + (col < 0 ? '' : ' sector'), LORDS ? `You are the ${TEAM_NAME[me.team]} army. ${s.name}: ${s.desc}.` : `${s.name}. ${s.desc}`); } else showMsg(`Deployed in ${DEFS[id].name}, ${secName(col)}`, 'good');
+  if (first) { const s = World.info; showBanner(WAR ? (col < 0 ? (LORDS && !TH.world ? 'Warlords' : TH.game || TH.title) : secName(col)) : secName(col) + (col < 0 ? '' : ' sector'), LORDS ? `You are the ${TEAM_NAME[me.team]} army. ${s.name}: ${s.desc}.` : `${s.name}. ${s.desc}`); } else showMsg(`Deployed in ${DEFS[id].name}, ${secName(col)}`, 'good');
   if (u && u.landedAt) showMsg(`Amphibious landing! You are ashore below ${u.landedAt.name || 'the enemy capital'}.`, 'gold');
   if (!Online.code) lockPointer();
 }
@@ -1069,7 +1108,7 @@ function drawOverlay() {
   }
   c.font = '700 11px "Trebuchet MS",sans-serif'; c.textAlign = 'center';
   for (const p of POINTS) {                // capture point markers
-    T1.set(p.x, p.y + 75, p.z); const dist = T1.distanceTo(camera.position); if (dist > 5200) continue;
+    T1.set(p.x, p.y + 75, p.z); const dist = T1.distanceTo(camera.position); if (dist > 5200 || (TH.world && dist > 1700 && p.owner !== me.team && !canCap(p, me.team))) continue;
     T1.project(camera); if (T1.z > 1 || Math.abs(T1.x) > 1 || Math.abs(T1.y) > 1) continue;
     const sx = (T1.x + 1) / 2 * w, sy = (1 - T1.y) / 2 * h;
     c.fillStyle = WAR ? ownerCss(p.owner) : p.owner < 0 ? '#f2f0e0' : p.owner === ALLY ? '#5b93ff' : '#ff5a4d'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 1.5;
@@ -1078,6 +1117,11 @@ function drawOverlay() {
     const label = p.name + ' · ' + (dist * 3 > 5000 ? (dist * 3 / 5280).toFixed(1) + ' mi' : Math.round(dist * 3 / 10) * 10 + ' ft');
     c.lineWidth = 3; c.strokeText(label, sx, sy + 17); c.fillStyle = '#f4f1e2'; c.fillText(label, sx, sy + 17);
     if (p.prog) { const bw = 46; c.fillStyle = 'rgba(0,0,0,.6)'; c.fillRect(sx - bw / 2, sy + 22, bw, 5); c.fillStyle = progCss(p); c.fillRect(sx - bw / 2, sy + 22, bw * Math.min(1, Math.abs(p.prog)), 5); }
+  }
+  const gl = state === 'playing' ? groundLock() : null;
+  if (gl) {                                 // ground missile lock: corner brackets
+    T1.copy(gl.pos); T1.y += gl.def.centerY || 0; T1.project(camera); const a = altOf(me.unit), ready = me.unit.cd3 <= 0 || (a && HITS_GROUND[a.kind] && me.unit.cdAlt <= 0);
+    if (T1.z < 1) { const sx = (T1.x + 1) / 2 * w, sy = (1 - T1.y) / 2 * h, b = 19; c.strokeStyle = ready ? '#ffb02e' : 'rgba(255,255,255,.45)'; c.lineWidth = 2.5; c.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(sx + i * b, sy + j * (b - 9)); c.lineTo(sx + i * b, sy + j * b); c.lineTo(sx + i * (b - 9), sy + j * b); } c.stroke(); }
   }
   const lk = state === 'playing' ? playerLock() : null;
   if (lk) {                                 // missile seeker lock box
@@ -1189,7 +1233,7 @@ function drawMini() {
   c.fillStyle = '#fff'; for (const b of World.icebergs) if (b.k > 0.3) { c.beginPath(); c.arc(X(b.x), Z(b.z), 2, 0, 6.3); c.fill(); }
   drawFrontLine(c, X, Z, 1.5);
   c.font = '700 9px "Trebuchet MS",sans-serif'; c.textAlign = 'center';
-  drawPointDots(c, X, Z, 5, true); drawUnitDots(c, X, Z, 1);
+  Wild.drawMap(c, X, Z, false); drawPointDots(c, X, Z, 5, true); drawUnitDots(c, X, Z, 1);
   if (focus) {
     const p = focus, x = X(p.x), z = Z(p.z);
     c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, z, 4, 0, 6.3); c.stroke();
@@ -1273,7 +1317,7 @@ function drawCamp() {
     const a = euPoint(PT(INVADE.col, INVADE.lane), w, h), b = euPoint(ENG[ENG.length - 1], w, h);
     c.setLineDash([3, 5]); c.strokeStyle = '#ff8a7a'; c.lineWidth = 2; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); c.setLineDash([]);
   }
-  c.textAlign = 'center';
+  Wild.drawMap(c, x => euWorld(x, 0, w, h)[0], z => euWorld(0, z, w, h)[1], true); c.textAlign = 'center';
   const text = (t, x, y, col) => { c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(t, x, y); c.fillStyle = col || '#f4f1e2'; c.fillText(t, x, y); };
   c.font = '700 11px "Trebuchet MS",sans-serif';
   for (const team of [ALLY, AXIS]) {
@@ -1312,6 +1356,7 @@ function drawWarMap(c, w, h) {
     c.strokeStyle = open ? 'rgba(242,193,78,.75)' : p.sea ? 'rgba(150,200,230,.22)' : 'rgba(240,235,210,.22)'; c.lineWidth = open ? 2.5 : 1.5;
     c.setLineDash(open ? [] : [4, 5]); c.stroke(); c.setLineDash([]);
   }
+  Wild.drawMap(c, x => euWorld(x, 0, w, h)[0], z => euWorld(0, z, w, h)[1], true);
   c.textAlign = 'center'; c.font = '700 11px "Trebuchet MS",sans-serif';
   for (const t of TEAMS) {                                  // every base, in its army's colour, named after its warlord
     const q = euWorld(BASE[t].x, BASE[t].z, w, h), sel = t === me.team && selCol < 0;
@@ -1346,6 +1391,7 @@ function renderScores() {
   const el = $('scores'); if (!WAR || TH.story) { el.style.display = 'none'; return; }
   el.style.display = '';
   const order = TEAMS.slice().sort((a, b) => Score[b] - Score[a]);
+  if (TH.world) { const i = order.indexOf(me.team); order.splice(i > 6 ? 6 : 7); if (i > 6) order.push(me.team); }      // sixteen is too many for the screen: the best, and you
   el.innerHTML = order.map(t => `<i style="background:${TEAM_CSS[t]}"></i><span${t === me.team ? ' class="me"' : ''}></span><b>${Math.round(Score[t])}</b>`).join('');
   el.querySelectorAll('span').forEach((sp, i) => { const t = order[i]; sp.textContent = lordName(t) + ' · ' + ownedBy(t) + ' pts'; });
 }
@@ -1362,6 +1408,7 @@ function updateHUD(dt) {
   $('income').textContent = TH.story ? '' : `+$${inc} every ${INCOME_PERIOD}s from ${SEA_AT(me.team) ? 'home' : 'buildings'}`;
   const s = World.info;
   $('season').textContent = `${s.icon} ${s.name}`; $('seasonDesc').textContent = s.desc;
+  const wt = Wild.hudText(focus || BASE[me.team]), we = $('wild'); we.textContent = wt; we.classList.toggle('warn', /inside it/.test(wt));
   $('seasonBar').style.width = (World.remaining / SEASON_LEN * 100) + '%';
   const wx = $('wx'); wx.className = s.wx || '';
   let workers = 0, residents = 0, gunners = 0, sailors = 0, merch = 0, fac = 0, hou = 0;
@@ -1385,6 +1432,8 @@ function updateHUD(dt) {
     if (d.domain === 'air' && !SPACE) st += ` · alt ${Math.round((u.pos.y - ground(u.pos.x, u.pos.z)) * 3)} ft · throttle ${Math.round(u.throttleT * 100)}%`;
     $('vstat').textContent = st;
     if (d.gun) $('w1').style.width = clamp(1 - u.cdGun / (d.gun.rate * World.reload), 0, 1) * 100 + '%';
+    $('tW3').classList.toggle('wait', u.cd3 > 0); $('tW4').classList.toggle('wait', u.cd4 > 0);
+    const mw = moreWeapons(d); if (mw[0]) $('w3').style.width = clamp(1 - u.cd3 / (mw[0].cd * World.reload), 0, 1) * 100 + '%'; if (mw[1]) $('w4').style.width = clamp(1 - u.cd4 / (mw[1].cd * World.reload), 0, 1) * 100 + '%';
     const alt = altOf(u); if (alt) $('w2').style.width = clamp(1 - u.cdAlt / (alt.cd * World.reload), 0, 1) * 100 + '%';
   }
   let cp = null; const capEl = $('cap');
@@ -1479,6 +1528,8 @@ function bindTouch() {
   };
   hold('tFire', () => { if (state === 'playing') input.fire = true; }, () => { input.fire = false; }, true);
   hold('tAlt', () => { input.keys.Space = true; }, () => { input.keys.Space = false; });
+  hold('tW3', () => { input.keys.KeyR = true; }, () => { input.keys.KeyR = false; });
+  hold('tW4', () => { input.keys.KeyF = true; }, () => { input.keys.KeyF = false; });
   hold('tUp', () => { input.keys.KeyE = true; }, () => { input.keys.KeyE = false; });
   hold('tDown', () => { input.keys.KeyQ = true; }, () => { input.keys.KeyQ = false; });
   const tap = (id, fn) => { const el = $(id); el.addEventListener('touchstart', e => { e.preventDefault(); setTouchMode(); fn(); }, { passive: false }); el.addEventListener('mousedown', e => { e.preventDefault(); fn(); }); };

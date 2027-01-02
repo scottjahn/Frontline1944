@@ -80,6 +80,13 @@
     <h3>Brush size</h3>
     <div class="row"><input type="range" id="size" min="40" max="1400" step="10" value="260"><span id="sizeV" style="flex:none;width:58px;text-align:right"></span></div>
 
+    <div id="stormRow" style="display:none">
+      <h3>Storm strength</h3>
+      <div class="row"><input type="range" id="level" min="1" max="10" step="1" value="5" aria-label="Storm strength, 1 to 10"><span id="levelV" style="flex:none;width:58px;text-align:right"></span></div>
+      <div class="hint" id="levelT"></div>
+      <div class="hint" style="margin-top:5px">Click the map to put a storm there that never ends. Click a storm again to take it away, or to change its strength. The brush size is how wide it is.</div>
+    </div>
+
     <h3>Selected</h3>
     <div id="sel" class="hint">Use <b>Move</b> and click a capture point, headquarters or airfield to select it. Drag to move it.</div>
 
@@ -95,7 +102,7 @@
       Land points are nudged onto dry land and sea points out to sea when the battle starts. Mountains and hills are flattened around points, headquarters and airfields (the dashed rings).<br><br>
       If water splits the coast line, the map plays as an island campaign: ground forces land by sea.<br><br>
       <b>Mountains</b> and <b>hills</b> slow vehicles and block shells. <b>Forests</b> slow ground forces but hide them and absorb damage. <b>Water</b> carves lakes, rivers and channels. <b>Flatten</b> erases terrain.<br><br>
-      Keys: <b>1–9</b> tools · <b>[ ]</b> brush size · <b>Ctrl+Z / Ctrl+Y</b> undo / redo. Maps save automatically in this browser.
+      Keys: <b>1–9, 0</b> tools · <b>[ ]</b> brush size · <b>Ctrl+Z / Ctrl+Y</b> undo / redo. Maps save automatically in this browser.
     </div>
   </aside>
 </main>

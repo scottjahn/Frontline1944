@@ -9,10 +9,10 @@ const WAR = TH.war || null, NTEAMS = WAR ? WAR.n : 2, SKIRMISH = !!(WAR && WAR.s
 const SPACE = !!TH.space;                 // no sea, no ground, no wrecks on the bottom (the Space battle)
 const TEAM_COL = LORDS ? WAR_HEX.slice(0, NTEAMS) : [0x3a78ff, 0xd83030];
 const TEAM_CSS = LORDS ? WAR_CSS.slice(0, NTEAMS) : ['#3f7dff', '#f04a3c'];
-const KIT = Array.from({ length: NTEAMS }, (_, t) => WAR ? t % 2 : t);
+const KIT = Array.from({ length: NTEAMS }, (_, t) => TH.kits ? TH.kits[t] : WAR ? t % 2 : t);
 const TEAMS = [...Array(NTEAMS).keys()];
 // The battlefield is the theatre's map box seen from above: x runs west to east, z north to south.
-const MAP = { x: 7000, z: 3750 };
+const MAP = TH.size || { x: 7000, z: 3750 };
 const GEO = TH.box, LAND = TH.land, TERRAIN = TH.terrain || [], FACE = TH.face, INVADE = TH.invade, HOME_NAME = TH.homeland.name;
 // longitude / latitude -> battlefield coordinates
 function LL(lon, lat) { return { x: Math.round(((lon - GEO.lon0) / (GEO.lon1 - GEO.lon0) * 2 - 1) * MAP.x), z: Math.round(((GEO.lat1 - lat) / (GEO.lat1 - GEO.lat0) * 2 - 1) * MAP.z) }; }
@@ -382,16 +382,19 @@ const ORDNANCE = {
   depth: { label: 'Depth charges', desc: 'Sink before they blow: they find submarines even when dived.' },
   rockets: { label: 'Rocket salvo', desc: 'Six rockets fired straight ahead.' },
   torpedo: { label: 'Torpedo', desc: 'Drop it low over the sea and it runs straight into ships.' },
-  aam: { label: 'Air-to-air missiles', desc: 'Homing missiles that chase enemy aircraft.' }
+  aam: { label: 'Air-to-air missiles', desc: 'Homing missiles that chase enemy aircraft.' },
+  agm: { label: 'Air-to-ground missiles', desc: 'Lock on to a tank, ship or building and fly into it.' },
+  thermo: { label: 'Thermobaric bomb', desc: 'A huge fireball that reaches a long way and leaves the ground burning.' },
+  moab: { label: 'Mother of all bombs', desc: 'The biggest bomb there is, short of an atomic one. Very slow to reload.' }
 };
 function ordnanceOpts(d) {
   const a = d.alt;
   if (SPACE || TH.medieval || !d || d.domain !== 'air' || !a || a.kind === 'launch' || a.kind === 'boost' || d.gunship || d.combo) return ['std'];
-  if (d.heli) return ['std', 'aam', 'depth', 'cluster', 'fire'];
-  if (a.kind === 'nuke') return ['std', 'heavy', 'cluster', 'fire'];
+  if (d.heli) return ['std', 'agm', 'aam', 'depth', 'cluster', 'fire'];
+  if (a.kind === 'nuke') return ['std', 'moab', 'thermo', 'heavy', 'cluster', 'fire'];
   if (d.role === 'torpedo') return ['std', 'depth', 'rockets', 'cluster', 'guided'];
-  if (d.role === 'bomber') return ['std', 'cluster', 'heavy', 'fire', 'guided', 'depth', 'torpedo'];
-  return ['std', 'rockets', 'cluster', 'fire', 'guided', 'torpedo'].concat(a.kind === 'aam' ? ['heavy'] : ['aam']);
+  if (d.role === 'bomber') return ['std', 'cluster', 'heavy', 'thermo'].concat((d.tier || 1) >= 4 ? ['moab'] : [], ['agm', 'fire', 'guided', 'depth', 'torpedo']);
+  return ['std', 'agm', 'rockets', 'cluster', 'fire', 'guided', 'torpedo'].concat(a.kind === 'aam' ? ['heavy'] : ['aam']);
 }
 // the weapon a plane carries with ordnance `id` (null: its own)
 function makeOrdnance(d, id) {
@@ -408,6 +411,9 @@ function makeOrdnance(d, id) {
     case 'rockets': return { kind: 'shell', dmg: Math.round(Math.max(60, P * 0.13)), splash: 11, cd: 5, vel: 300, range: 650, salvo: 6, label: L };
     case 'torpedo': return { kind: 'torpedo', dmg: 420, splash: 12, cd: 10, label: L };
     case 'aam': return { kind: 'aam', dmg: 100, splash: 12, cd: 6, vel: 260, range: 1400, turn: 2.4, label: L };
+    case 'agm': return { kind: 'agm', dmg: Math.round(Math.max(180, P * 0.6)), splash: 17, cd: 7, vel: 250, range: 1400, turn: 2.1, label: L };
+    case 'thermo': return { kind: 'fire', dmg: Math.round(P * 0.9), splash: 60, count: 1, cd: cd * 1.8, big: 1, label: L };
+    case 'moab': return { kind: 'bomb', dmg: Math.round(Math.max(2400, P * 1.5)), splash: 130, count: 1, cd: 45, big: 1, label: L };
   }
   return null;
 }

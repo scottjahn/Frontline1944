@@ -9,7 +9,13 @@ const Waves = {
   // how rough the sea is in a season: calm in ice and fog, heavy in rain and storms
   rough(s) { return s.wave !== undefined ? s.wave : s.wx === 'rain' ? (s.name === 'Typhoon' ? 2.5 : 1.7) : s.wx === 'snow' ? 0.6 : s.wx === 'fog' ? 0.5 : 0.8; },
   damp(d) { return clamp(-d / 150, 0.12, 1); },
+  // storm swell: two long, tall waves that only rise where there is a storm (Wild.k.rough is its level over the camera)
+  SWELL: [[430, 0.62, 0.7, 34], [265, 0.38, 1.5, 27]], big: 0,
   height(x, z) {
+    if (this.big > 0.05) { let b = 0; for (const w of this.SWELL) b += w[1] * Math.sin((x * Math.cos(w[2]) + z * Math.sin(w[2]) - this.t * w[3]) * 6.2832 / w[0]); return this.small(x, z) + b * this.big * this.damp(sdf(x, z) - World.water / 0.07); }
+    return this.small(x, z);
+  },
+  small(x, z) {
     let h = 0; for (const w of this.TRAINS) h += w[1] * Math.sin((x * Math.cos(w[2]) + z * Math.sin(w[2]) - this.t * w[3]) * 6.2832 / w[0]);
     return h * this.amp * this.damp(sdf(x, z) - World.water / 0.07);
   },
@@ -42,28 +48,30 @@ const Waves = {
     const f = v => { const s = String(+v.toFixed(5)); return /[.e]/.test(s) ? s : s + '.0'; };
     const wave = (w, amp) => { const k = 6.2832 / w[0]; return `p=dot(x,vec2(${f(Math.cos(w[2]))},${f(Math.sin(w[2]))}))*${f(k)}-uT*${f(w[3] * k)}; h+=${f(w[1])}*sin(p)*${amp}; g+=vec2(${f(Math.cos(w[2]) * k * w[1])},${f(Math.sin(w[2]) * k * w[1])})*cos(p)*${amp};`; };
     const RIP = [[13, 0.1, 0.9, 6], [7.3, 0.055, -0.7, 4.6], [4.1, 0.03, 2.4, 3.4]];
-    this.u = { uT: { value: 0 }, uAmp: { value: 0.8 }, uShift: { value: 0 }, uSdf: { value: st }, uNoise: { value: nt }, uMap: { value: new THREE.Vector2(MAP.x, MAP.z) },
+    this.u = { uT: { value: 0 }, uAmp: { value: 0.8 }, uBig: { value: 0 }, uShift: { value: 0 }, uSdf: { value: st }, uNoise: { value: nt }, uMap: { value: new THREE.Vector2(MAP.x, MAP.z) },
       uSky: { value: new THREE.Color() }, uFog: { value: 0.0003 }, uLight: { value: 1 }, uDeep: { value: new THREE.Color(TH.sea || 0x174f78) }, uShal: { value: new THREE.Color(TH.shallows || 0x2f8d9c) }, uSun: { value: new THREE.Vector3(-0.5, 1, 0.35).normalize() } };
-    const common = `uniform float uT,uAmp,uShift; uniform sampler2D uSdf; uniform vec2 uMap;
+    const common = `uniform float uT,uAmp,uShift,uBig; uniform sampler2D uSdf; uniform vec2 uMap;
       float shore(vec2 x){ return (texture2D(uSdf,(x/uMap+1.0)*0.5).r*255.0-170.0)/0.6-uShift; }`;
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, uniforms: this.u,
       vertexShader: `precision highp float; ${common} varying vec3 vP; varying float vD;
         void main(){ vec3 w=(modelMatrix*vec4(position,1.0)).xyz; vec2 x=w.xz; float h=0.0,p; vec2 g=vec2(0.0);
           ${this.TRAINS.map(w => wave(w, '1.0')).join('\n')}
           float d=clamp(-shore(x)/150.0,0.12,1.0), far=1.0-smoothstep(500.0,1500.0,distance(w.xz,cameraPosition.xz));
-          w.y+=h*uAmp*d*far; vP=w; vD=h; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
+          float sm=h; h=0.0; ${this.SWELL.map(w => wave(w, '1.0')).join('\n')}
+          w.y+=(sm*uAmp+h*uBig)*d*(1.0-smoothstep(900.0,2600.0,distance(w.xz,cameraPosition.xz))*(1.0-far))*mix(far,1.0,step(0.01,uBig)); h=sm; vP=w; vD=h; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }`,
       fragmentShader: `precision highp float; ${common} uniform sampler2D uNoise; uniform vec3 uSky,uDeep,uShal,uSun; uniform float uFog,uLight; varying vec3 vP; varying float vD;
         void main(){ vec2 x=vP.xz; float h=0.0,p; vec2 g=vec2(0.0); vec3 V=cameraPosition-vP; float dist=length(V); V/=dist;
           float s=shore(x), da=clamp(-s/150.0,0.12,1.0), a1=1.0/(1.0+dist*dist*0.0000002), a2=1.0/(1.0+dist*dist*0.00002);
           ${this.TRAINS.map(w => wave(w, 'a1')).join('\n')}
           float hh=h; ${RIP.map(w => wave(w, 'a2')).join('\n')}
           float n1=texture2D(uNoise,x*0.011+uT*vec2(0.006,0.004)).r, n2=texture2D(uNoise,x*0.047-uT*vec2(0.011,0.007)).r, n3=texture2D(uNoise,x*0.0011).r;
-          vec3 N=normalize(vec3(-(g.x+(n1-0.5)*0.12*a1)*uAmp*(0.4+0.6*da),1.0,-(g.y+(n2-0.5)*0.12*a1)*uAmp*(0.4+0.6*da)));
+          vec2 gs=g; float hs=h; h=0.0; g=vec2(0.0); ${this.SWELL.map(w => wave(w, 'a1')).join('\n')} vec2 gb=g*uBig*da; float hB=h*uBig; g=gs; h=hs;
+          vec3 N=normalize(vec3(-gb.x-(g.x+(n1-0.5)*0.12*a1)*uAmp*(0.4+0.6*da),1.0,-gb.y-(g.y+(n2-0.5)*0.12*a1)*uAmp*(0.4+0.6*da)));
           float shal=smoothstep(-190.0,-8.0,s); vec3 base=mix(uDeep*(0.86+0.28*n3),uShal,shal*0.8);
           float nl=max(dot(N,uSun),0.0); vec3 c=base*(0.45+0.68*nl)*uLight; c+=uShal*max(hh,0.0)*0.09*a1*uAmp*uLight;
           float fr=pow(1.0-max(dot(N,V),0.0),4.0); c=mix(c,uSky,min(0.75,0.03+fr*0.8));
           float sp=pow(max(dot(reflect(-uSun,N),V),0.0),90.0); c+=vec3(1.0,0.95,0.8)*sp*0.55*uLight*uLight;
-          float crest=smoothstep(0.75,1.35,hh*(0.55+0.45*uAmp))*smoothstep(0.5,0.72,n2*0.55+n1*0.45)*smoothstep(0.45,1.6,uAmp+0.2)*a1*da;
+          float crest=smoothstep(0.75,1.35,hh*(0.55+0.45*uAmp))*smoothstep(0.5,0.72,n2*0.55+n1*0.45)*smoothstep(0.45,1.6,uAmp+0.2)*a1*da; crest=max(crest,smoothstep(0.45,1.0,hB/max(uBig,0.1))*smoothstep(1.5,9.0,uBig)*smoothstep(0.42,0.62,n2*0.6+n1*0.4)*da);
           float band=sin(s*0.21-uT*0.9+n1*5.0)*0.5+0.5;
           float surf=smoothstep(-46.0,-3.0,s)*smoothstep(0.35,0.95,band*0.7+n2*0.55)+smoothstep(-9.0,-1.0,s)*0.55;
           float foam=clamp(crest+surf*(0.35+0.65*a1),0.0,1.0)*0.85;
@@ -73,10 +81,11 @@ const Waves = {
     this.mesh.frustumCulled = false; scene.add(this.mesh);
   },
   render(dt, cam, sky, fog, light) {
-    this.t += dt; this.amp += (this.rough(World.info) - this.amp) * Math.min(1, dt * 0.25);
+    this.t += dt; this.amp += (Math.max(this.rough(World.info), Math.min(3, 1 + Wild.k.rough * 0.45) * (Wild.k.rough > 0.2 ? 1 : 0)) - this.amp) * Math.min(1, dt * 0.5);
+    this.big = Math.pow(Wild.k.rough, 1.75) * 0.5;                            // level 1 about half a unit, 5 about 8, 10 about 28 (170 feet from trough to crest)
     const u = this.u, c = this.cell; if (!u) return;
     this.mesh.position.set(Math.round(cam.position.x / c) * c, World.water, Math.round(cam.position.z / c) * c);
-    u.uT.value = this.t; u.uAmp.value = this.amp; u.uShift.value = World.water / 0.07; u.uSky.value.copy(sky); u.uFog.value = fog; u.uLight.value = Math.min(1.1, light);
+    u.uT.value = this.t; u.uAmp.value = this.amp; u.uBig.value = this.big; u.uShift.value = World.water / 0.07; u.uSky.value.copy(sky); u.uFog.value = fog; u.uLight.value = Math.min(1.1, light);
   }
 };
 
@@ -117,6 +126,7 @@ const Grass = {
     const d = sdf(x, z); if (d < 26) return 0;
     if (fsamp(FEAT.m, x, z) > 0.35 || (fsamp(FEAT.b, x, z) > 0.3 && d < 120) || cliffFace(x, z)) return 0;
     for (const a of AIRPORT) if (Math.abs(x - a.x) < 235 && Math.abs(z - a.z) < 105) return 0;
+    for (const t of TOWNS) if (Math.abs(x - t.x) < t.r && Math.abs(z - t.z) < t.r) for (const h of t.houses) if (Math.abs(x - h.x) < 7 && Math.abs(z - h.z) < 7) return 0;
     for (const p of POINTS) if (!p.sea && Math.abs(x - p.x) < 15 && Math.abs(z - p.z) < 15) return 0;
     return 0.75 + r * 0.7 + 0.5 * vnoise(x / 40, z / 40) - (forestAt(x, z) > 0.5 ? 0.35 : 0);
   },

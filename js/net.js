@@ -112,7 +112,7 @@ const Online = {
     });
     const w = s.w; World.water = World.cur.water = w[0]; World.vis = World.cur.vis = w[1]; World.reload = w[2]; World.season = w[3]; World.seasonT = w[4];
     World.icebergs.length = 0; for (const b of s.i) World.icebergs.push({ id: b[0], x: b[1], z: b[2], r: b[3], rot: b[4], k: b[5] });
-    battleT = s.b[0]; time = s.b[1];
+    battleT = s.b[0]; time = s.b[1]; if (s.h) Hazards.unpack(s.h);
     s.f.forEach((n, t) => { plots[t] = Array.from({ length: n }, () => ({ unit: null })); });
     const m = s.me; me.money = m[1]; me.deployCd = m[2]; me.stats = m[3];
     if (m[8] !== undefined && m[8] !== me.team) { me.team = m[8]; selCol = frontCol(); if ($('menu').classList.contains('on')) renderMenu(); }   // changed sides
@@ -123,7 +123,7 @@ const Online = {
     const mu = m[0] ? this.mirror.get(m[0]) : null;
     if (mu && me.unit !== mu) { me.unit = mu; onControl(mu); }       // a vehicle we were given before its control message arrived
     if (!mu) me.unit = null;
-    if (mu) { const was = mu.diveT; mu.cdGun = m[4]; mu.cdAlt = m[5]; mu.throttleT = m[6]; mu.diveT = m[7]; if (was !== mu.diveT) $('tDive').textContent = diveLabel(mu); }
+    if (mu) { const was = mu.diveT; mu.cdGun = m[4]; mu.cdAlt = m[5]; mu.cd3 = m[9] || 0; mu.cd4 = m[10] || 0; mu.throttleT = m[6]; mu.diveT = m[7]; if (was !== mu.diveT) $('tDive').textContent = diveLabel(mu); }
     for (const e of s.ev) this.event(e);
     for (const [id, u] of this.mirror) if (!seen.has(id)) this.drop(u);
     if (state === 'shop' && now - this.lastBuild > 0.5) { this.lastBuild = now; renderShop(); }
@@ -131,7 +131,7 @@ const Online = {
   newUnit(a) {
     const def = DEFS[a[1]]; if (!def) return null;
     const u = { id: a[0], def, team: a[2], hp: a[10], maxHp: def.hp, pos: V(), vel: V(), yaw: 0, pitch: 0, roll: 0, speed: 0, aimYaw: 0, built: 1, chute: 0, dive: 0, diveT: 0,
-      cdGun: 0, cdAlt: 0, throttleT: 1, dead: false, from: null, to: null };
+      cdGun: 0, cdAlt: 0, cd3: 0, cd4: 0, camo: a[18] || '', throttleT: 1, dead: false, from: null, to: null };
     this.target(u, a); this.settle(u, 1); u.from = u.to; return u;
   },
   // a new position to move toward: from wherever the unit is drawn now
@@ -182,7 +182,7 @@ const Online = {
     for (const p of projs) p.pos.addScaledVector(p.vel, dt);
     this.sendT -= dt; if (this.sendT > 0 || !this.on) return; this.sendT = 0.05;
     const c = me.ctl, r = v => Math.round(v * 1000) / 1000;
-    this.send({ t: 'c', k: (c.w ? 1 : 0) | (c.s ? 2 : 0) | (c.a ? 4 : 0) | (c.d ? 8 : 0) | (c.e ? 16 : 0) | (c.q ? 32 : 0) | (c.fire ? 64 : 0) | (c.alt ? 128 : 0),
-      y: r(c.yaw), d: [r(c.aimDir.x), r(c.aimDir.y), r(c.aimDir.z)], p: [Math.round(c.aimPoint.x), Math.round(c.aimPoint.y), Math.round(c.aimPoint.z)], l: c.lock ? c.lock.id : 0 });
+    this.send({ t: 'c', k: (c.w ? 1 : 0) | (c.s ? 2 : 0) | (c.a ? 4 : 0) | (c.d ? 8 : 0) | (c.e ? 16 : 0) | (c.q ? 32 : 0) | (c.fire ? 64 : 0) | (c.alt ? 128 : 0) | (c.w3 ? 256 : 0) | (c.w4 ? 512 : 0),
+      y: r(c.yaw), d: [r(c.aimDir.x), r(c.aimDir.y), r(c.aimDir.z)], p: [Math.round(c.aimPoint.x), Math.round(c.aimPoint.y), Math.round(c.aimPoint.z)], l: c.lock ? c.lock.id : 0, g: c.glock ? c.glock.id : 0 });
   }
 };

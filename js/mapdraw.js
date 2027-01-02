@@ -6,9 +6,10 @@
 //   forest         woods: slow ground vehicles, hide them and soak up some damage
 //   flat           erase mountains, hills and forest under the brush
 //   cliff          the coast under the brush rises straight out of the sea (no landing there)
+//   storm          a storm that never ends; a fifth value is its strength, 1 to 10 (hazards.js)
 //   beach          the coast under the brush is a wide, gently sloping sandy beach
 // Each painter draws onto a canvas through P(lon, lat) -> [px, py], with k pixels per battlefield unit.
-const STAMP_KINDS = ['land', 'water', 'mtn', 'hill', 'forest', 'flat', 'cliff', 'beach'];
+const STAMP_KINDS = ['land', 'water', 'mtn', 'hill', 'forest', 'flat', 'cliff', 'beach', 'storm'];
 
 // a run of stamps along a line (for writing mountain ranges and forest belts by hand)
 function stampLine(kind, pts, r, n) {

@@ -17,7 +17,8 @@ function hgUndo(back) {
   to.push(JSON.stringify(HG.draft)); HG.draft = JSON.parse(from.pop()); if (HG.sel && !jetPart(HG.draft, HG.sel)) HG.sel = null; renderHangar();
 }
 function hgSay(text) { const h = document.querySelector('.hghint'); if (!h) return; h.textContent = text; h.classList.add('say'); clearTimeout(hgSay.t); hgSay.t = setTimeout(() => { h.classList.remove('say'); h.textContent = HG_HINT; }, 2600); }
-const HG_HINT = 'Drag parts onto the jet · click a part to adjust it · drag a part to move it, or back to the tray to scrap it';
+const HG_HINT = window.matchMedia && matchMedia('(pointer: coarse)').matches ? 'Slide the list to scroll · hold a part a moment, or pull it sideways, to pick it up · tap a fitted part to adjust it'
+  : 'Drag parts onto the jet · click a part to adjust it · drag a part to move it, or back to the tray to scrap it';
 function hgEffect(D) {
   const e = [];
   if (D.thrust) e.push(D.thrust + ' thrust');
@@ -132,7 +133,8 @@ function hgTray(tray) {
   for (const D of JET_KIT.filter(q => q.root)) {
     const b = el('button', 'hgpart' + (root && root.t === D.id ? ' on' : ''), tray); const h = el('div', 'hgpn', b); el('b', '', h, D.name);
     if (D.note) el('small', '', b, D.note);
-    b.onclick = () => { if (!root || root.t === D.id) return; hgMark(); hgSwapRoot(D.id); renderHangar(); };
+    b.onpointerdown = e => { if (e.pointerType !== 'mouse') hgFinger(b, e); };
+    b.onclick = () => { if (b.slid || !root || root.t === D.id) return; hgMark(); hgSwapRoot(D.id); renderHangar(); };
   }
 }
 // swapping the cockpit for a longer or shorter one moves whatever is joined to its front
@@ -142,13 +144,36 @@ function hgSwapRoot(t) {
   if (front) jetMove(j, front, new THREE.Matrix4().makeTranslation(0, 0, d).multiply(JM(front.m)));
   for (const p of j.parts) if (p.p === root.k && !p.n) { const v = new THREE.Vector3().setFromMatrixPosition(JM(p.m)); if (v.z > JET_KITBY[t].len * 0.5) jetMove(j, p, new THREE.Matrix4().makeTranslation(0, 0, d).multiply(JM(p.m))); }
 }
+// A finger on the tray: sliding up or down scrolls the list, wherever it started, and the list coasts on when let go.
+// pick (parts that can be dragged): called when the finger goes sideways or is held still for a moment instead, and the
+// drag is then the part's. Without pick, every slide scrolls. Returns what it has decided: '' not yet, 'scroll' or 'pick'.
+function hgFinger(card, e, pick) {
+  const tray = card.closest('.hgtray'), f = { mode: '', x: e.clientX, y: e.clientY, last: e.clientY, at: e.timeStamp, v: 0 }, id = e.pointerId; card.slid = false; hgFinger.glide = 0;
+  const take = (x, y) => { clearTimeout(hold); f.mode = 'pick'; pick(x, y); };
+  const hold = pick ? setTimeout(() => { if (!f.mode) take(f.x, f.y); }, 320) : 0;
+  const move = ev => {
+    if (ev.pointerId !== id || f.mode === 'pick') return;
+    const dx = Math.abs(ev.clientX - f.x), dy = Math.abs(ev.clientY - f.y);
+    if (!f.mode) { if (Math.max(dx, dy) < 7) return; if (pick && dx > dy * 1.2) { take(ev.clientX, ev.clientY); return; } clearTimeout(hold); f.mode = 'scroll'; card.slid = true; }
+    const d = f.last - ev.clientY, t = Math.max(1, ev.timeStamp - f.at); tray.scrollTop += d; f.v = f.v * 0.5 + d / t * 0.5; f.last = ev.clientY; f.at = ev.timeStamp;
+  };
+  const end = ev => {
+    if (ev.pointerId !== id) return; clearTimeout(hold); removeEventListener('pointermove', move, true); removeEventListener('pointerup', end, true); removeEventListener('pointercancel', end, true);
+    if (f.mode !== 'scroll' || ev.timeStamp - f.at > 80) return;
+    const run = hgFinger.glide = {}; let v = f.v * 16; const roll = () => { if (hgFinger.glide !== run || Math.abs(v) < 0.4 || !tray.isConnected) return; tray.scrollTop += v; v *= 0.95; requestAnimationFrame(roll); }; roll();
+  };
+  addEventListener('pointermove', move, true); addEventListener('pointerup', end, true); addEventListener('pointercancel', end, true); return f;
+}
 // dragging a part out of the tray
 function hgDraggable(card, t) {
   card.onpointerdown = e => {
     if (e.button || HG.flight) return;
     const start = { x: e.clientX, y: e.clientY }; let tag = null;
+    const lift = (x, y) => { tag = hgEl('div', 'hgghost', document.body, JET_KITBY[t].name); HG.drag = { t, tag }; tag.style.left = x + 'px'; tag.style.top = y + 'px'; };
+    const finger = e.pointerType === 'mouse' ? null : hgFinger(card, e, lift);
     card.setPointerCapture(e.pointerId);
     card.onpointermove = ev => {
+      if (finger && finger.mode !== 'pick') return;
       if (!tag && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 6) return;
       if (!tag) { tag = hgEl('div', 'hgghost', document.body, JET_KITBY[t].name); HG.drag = { t, tag }; }
       tag.style.left = ev.clientX + 'px'; tag.style.top = ev.clientY + 'px';
@@ -156,7 +181,7 @@ function hgDraggable(card, t) {
     };
     card.onpointerup = card.onpointercancel = ev => {
       card.onpointermove = card.onpointerup = card.onpointercancel = null;
-      if (!tag) { if (ev.type === 'pointerup') hgQuickFit(t); return; }
+      if (!tag) { if (ev.type === 'pointerup' && !(finger && finger.mode)) hgQuickFit(t); return; }
       tag.remove(); const d = HG.drag; HG.drag = null; hgGhost(null);
       if (ev.type === 'pointerup' && d.cand && !d.cand.why) { hgMark(); HG.draft.parts.push(...d.cand.parts); HG.sel = d.cand.parts[0].k; renderHangar(); }
       else if (d.cand && d.cand.why) hgSay(d.cand.why);

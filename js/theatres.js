@@ -439,7 +439,8 @@ const MOD_THEATRE = {
 // (2 to 8): the battlefield is laid out in battlefield coordinates and stored as longitude / latitude like the
 // other theatres (the box below maps one degree to 700 units both ways).
 const WAR_COLOURS = ['Blue', 'Red', 'Green', 'Gold', 'Purple', 'Orange', 'Teal', 'Pink'];
-const WAR_CSS = ['#3f7dff', '#f04a3c', '#3fbf4f', '#f2c42e', '#a35ae8', '#ff8a2a', '#2ec4c9', '#f06ab4'];
+const WAR_CSS = ['#3f7dff', '#f04a3c', '#3fbf4f', '#f2c42e', '#a35ae8', '#ff8a2a', '#2ec4c9', '#f06ab4',
+  '#a8e04a', '#8a5a3a', '#f4f0e0', '#7a8cff', '#8f1f3f', '#0f8a6a', '#c9a0ff', '#8a8f98'];            // the last eight only in the World War (worldmap.js)
 const WAR_HEX = WAR_CSS.map(c => parseInt(c.slice(1), 16));
 function warTheatre(n) {
   const R = 3000, LAT1 = 20 * 3750 / 7000;
